@@ -13,9 +13,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/AxiomOperator/ARTEX/egress"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 // SandboxRunner is the minimal execution interface the agent package needs from

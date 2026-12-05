@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/AxiomOperator/ARTEX/db"
+	"github.com/AxiomOperator/ARTEX/guard"
+	"github.com/AxiomOperator/ARTEX/intercept"
 )
 
 // ChatAgent is the generic, task-independent conversational runner behind the chat

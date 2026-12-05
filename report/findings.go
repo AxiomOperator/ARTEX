@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/AxiomOperator/ARTEX/db"
 	"golang.org/x/text/unicode/norm"
 )
 

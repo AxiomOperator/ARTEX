@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/AxiomOperator/ARTEX/db"
 )
 
 func TestTaskDetailReturnsListMetrics(t *testing.T) {

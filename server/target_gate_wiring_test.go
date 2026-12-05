@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/traffic"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/AxiomOperator/ARTEX/db"
+	"github.com/AxiomOperator/ARTEX/intercept"
+	"github.com/AxiomOperator/ARTEX/traffic"
 )
 
 // The gate wired into the server: the exemption API, the exemptions derived

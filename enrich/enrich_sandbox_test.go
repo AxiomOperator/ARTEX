@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/sandbox"
+	"github.com/AxiomOperator/ARTEX/intercept"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 // A probe scheduled while ARTEX_SANDBOX=required must use the task egress policy,

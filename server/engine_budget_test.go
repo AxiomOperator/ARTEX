@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/AxiomOperator/ARTEX/agent"
+	pgdb "github.com/AxiomOperator/ARTEX/db"
+	"github.com/AxiomOperator/ARTEX/llmrec"
 )
 
 // With the budget env vars unset the engine decides exactly as before (no round

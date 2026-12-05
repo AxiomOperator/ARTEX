@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
+	"github.com/AxiomOperator/ARTEX/agent"
+	pgdb "github.com/AxiomOperator/ARTEX/db"
 	"github.com/klauspost/compress/zstd"
 )
 

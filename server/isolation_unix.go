@@ -20,8 +20,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/AxiomOperator/ARTEX/agent"
+	"github.com/AxiomOperator/ARTEX/traffic"
 )
 
 // isolationProbeArg is the argv marker of the self-test probe:

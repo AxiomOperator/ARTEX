@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Autumn-27/artex/egress"
+	"github.com/AxiomOperator/ARTEX/egress"
 )
 
 // rebindPair starts a "good" server on 127.0.0.2 (the address a policy check

@@ -22,13 +22,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/config"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/ghidra"
-	"github.com/Autumn-27/artex/sandbox"
-	"github.com/Autumn-27/artex/server"
+	"github.com/AxiomOperator/ARTEX/agent"
+	"github.com/AxiomOperator/ARTEX/config"
+	"github.com/AxiomOperator/ARTEX/db"
+	"github.com/AxiomOperator/ARTEX/egress"
+	"github.com/AxiomOperator/ARTEX/ghidra"
+	"github.com/AxiomOperator/ARTEX/sandbox"
+	"github.com/AxiomOperator/ARTEX/server"
 )
 
 // configSnapshot is the single startup log line describing the effective

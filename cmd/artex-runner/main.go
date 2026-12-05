@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Autumn-27/artex/sandbox"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 var version = "dev"

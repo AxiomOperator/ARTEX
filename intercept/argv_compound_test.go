@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/AxiomOperator/ARTEX/db"
 )
 
 func bashInput(cmd string) []byte {

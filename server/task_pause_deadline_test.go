@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
+	"github.com/AxiomOperator/ARTEX/agent"
 )
 
 // Pausing a task must freeze its wall-clock timeout budget: the admission that

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/sandbox"
+	"github.com/AxiomOperator/ARTEX/egress"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 // maxPinHead bounds the request head a pinConn buffers before it can check it.

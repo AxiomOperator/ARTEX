@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/sandbox"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/AxiomOperator/ARTEX/egress"
+	"github.com/AxiomOperator/ARTEX/sandbox"
+	"github.com/AxiomOperator/ARTEX/traffic"
 )
 
 // rebindingResolver answers first, then second for every later lookup, and

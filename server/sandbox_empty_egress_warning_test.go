@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/AxiomOperator/ARTEX/db"
 )
 
 // TestEmptyEgressScopeWarning covers the chat-spawn scope trap of issue #830:

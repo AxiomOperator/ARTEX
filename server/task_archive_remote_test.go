@@ -16,8 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Autumn-27/artex/archivestore"
-	pgdb "github.com/Autumn-27/artex/db"
+	"github.com/AxiomOperator/ARTEX/archivestore"
+	pgdb "github.com/AxiomOperator/ARTEX/db"
 )
 
 func TestRemoteArchiveLifecycle(t *testing.T) {

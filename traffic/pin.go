@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/Autumn-27/artex/egress"
+	"github.com/AxiomOperator/ARTEX/egress"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
 )
 

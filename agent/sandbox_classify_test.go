@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Autumn-27/artex/sandbox"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 type errRunner struct{ err error }

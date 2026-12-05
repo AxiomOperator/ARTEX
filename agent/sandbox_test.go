@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 // TestSandboxWebFetchBlocksNonScopeIP verifies that in ARTEX_SANDBOX=required

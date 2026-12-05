@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Autumn-27/artex/netguard"
+	"github.com/AxiomOperator/ARTEX/netguard"
 )
 
 // Remote MCP endpoints are configured by the operator, and persistence tools

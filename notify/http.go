@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Autumn-27/artex/netguard"
+	"github.com/AxiomOperator/ARTEX/netguard"
 )
 
 // allowLocalTargets decides whether delivering messages to loopback / link-local

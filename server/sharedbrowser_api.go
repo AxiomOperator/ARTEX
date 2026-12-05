@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/server/perm"
+	"github.com/AxiomOperator/ARTEX/server/perm"
 )
 
 // Shared browser API (Function → Browser in the web UI).

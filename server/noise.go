@@ -4,8 +4,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
+	"github.com/AxiomOperator/ARTEX/db"
+	"github.com/AxiomOperator/ARTEX/egress"
 )
 
 // startupNoiseProfile is the noise profile to apply at startup: the stored

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/intercept"
+	"github.com/AxiomOperator/ARTEX/intercept"
 )
 
 // open is a profile that does not limit, for the tests of one lever.
