@@ -8,6 +8,11 @@ import (
 // Security headers are split in two layers so the API and the operator console
 // each get what applies to them.
 
+// consoleCSP is the Content-Security-Policy sent on every response.
+// Its script-src is 'self'; the embedded console documents widen it to the
+// hashes of their own inline scripts (documentCSP, webui_csp.go).
+const consoleCSP = "frame-ancestors 'self'; img-src 'self' data: blob:; " + consoleScriptSrc + "; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+
 // securityHeaders applies the response headers that are safe for every response,
 // including the JSON API. It wraps the whole handler tree so no route can forget
 // them: a missing nosniff on a JSON reply is exactly the kind of gap that only
@@ -22,7 +27,16 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		// img-src keeps the browser from fetching images off-origin: Markdown from agent
 		// and target text could otherwise beacon data out with an image URL.
-		h.Set("Content-Security-Policy", "frame-ancestors 'self'; img-src 'self' data: blob:")
+		// connect-src limits where page script can send data (the embedded UI only
+		// calls its own /api, SSE included), so injected script cannot post the
+		// session token elsewhere with fetch. object-src, base-uri and form-action
+		// close the plugin, <base> and form-post routes.
+		// script-src 'self' refuses every inline script and every script from
+		// another origin. The static console documents replace this header with
+		// one that also lists the hashes of their own inline bootstrap scripts
+		// (serveWebAsset, documentCSP), so the policy changes with each build
+		// without ever allowing an inline script the build did not ship.
+		h.Set("Content-Security-Policy", consoleCSP)
 		if s.isHTTPS(r) {
 			// Ignored by browsers over plain HTTP, so it only takes effect behind
 			// the TLS-terminating proxy this deployment is documented to use.

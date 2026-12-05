@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -134,5 +135,55 @@ func TestSkillPlaywrightInstallsMatchDockerfilePins(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatal("no Playwright install found in skills/; the playwright-cli skill should name its pinned version")
+	}
+}
+
+// TestDockerfilePlaywrightLockMatchesPins keeps docker/playwright (the npm ci
+// lockfile the image installs from) in step with the Dockerfile ARGs, and makes
+// sure every locked package carries an integrity hash.
+func TestDockerfilePlaywrightLockMatchesPins(t *testing.T) {
+	pins := dockerfilePlaywrightPins(t)
+	want := map[string]string{
+		"playwright":      pins["PLAYWRIGHT_VERSION"],
+		"@playwright/mcp": pins["PLAYWRIGHT_MCP_VERSION"],
+		"@playwright/cli": pins["PLAYWRIGHT_CLI_VERSION"],
+	}
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	readPinsJSON(t, filepath.Join("..", "docker", "playwright", "package.json"), &pkg)
+	var lock struct {
+		Packages map[string]struct {
+			Version   string `json:"version"`
+			Integrity string `json:"integrity"`
+		} `json:"packages"`
+	}
+	readPinsJSON(t, filepath.Join("..", "docker", "playwright", "package-lock.json"), &lock)
+	if len(pkg.Dependencies) != len(want) {
+		t.Fatalf("docker/playwright/package.json dependencies = %v, want exactly %v", pkg.Dependencies, want)
+	}
+	for name, v := range want {
+		if got := pkg.Dependencies[name]; got != v {
+			t.Errorf("docker/playwright/package.json pins %s@%s, Dockerfile ARG says %s", name, got, v)
+		}
+		if got := lock.Packages["node_modules/"+name].Version; got != v {
+			t.Errorf("docker/playwright/package-lock.json locks %s@%s, Dockerfile ARG says %s (rerun npm install --package-lock-only)", name, got, v)
+		}
+	}
+	for path, p := range lock.Packages {
+		if path != "" && p.Integrity == "" {
+			t.Errorf("docker/playwright/package-lock.json: %s has no integrity hash", path)
+		}
+	}
+}
+
+func readPinsJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
 	}
 }

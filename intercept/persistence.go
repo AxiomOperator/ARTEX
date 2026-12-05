@@ -13,10 +13,15 @@ import (
 // approval. The approval comes from the built-in ask rules seeded in db
 // ("[built-in] Persistent change: ..."). Nothing an agent can call edits those rules;
 // only the console can disable them.
+//
+// delete_assets_by_host stores nothing, but it irreversibly hard-deletes shared,
+// cross-task assets and is bound to the Auto agent by default, so it goes through
+// the same approval path ("[built-in] Destructive change: ...").
 var PersistenceTools = []string{
 	"create_custom_tool", "update_custom_tool",
 	"create_mcp", "update_mcp",
 	"create_skill", "update_skill_file",
+	"delete_assets_by_host",
 }
 
 // IsPersistenceTool reports whether name is one of PersistenceTools.

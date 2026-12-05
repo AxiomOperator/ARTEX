@@ -1,0 +1,10 @@
+{
+  "name": "artex-playwright-tools",
+  "private": true,
+  "description": "Browser tooling installed into the ARTEX runtime image (Dockerfile). Versions must match the PLAYWRIGHT_*_VERSION ARGs there; server/playwright_pins_test.go checks both.",
+  "dependencies": {
+    "@playwright/cli": "0.1.25",
+    "@playwright/mcp": "0.0.86",
+    "playwright": "1.65.1"
+  }
+}

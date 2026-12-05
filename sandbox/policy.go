@@ -39,6 +39,17 @@ var defaultDeniedPrefixes = mustParsePrefixes([]string{
 	"ff00::/8",
 })
 
+// DefaultReservedCIDRs are host-local and cloud-metadata ranges that no broad
+// scope CIDR opens: the unspecified addresses (which reach the dialing host),
+// loopback, link-local and the cloud metadata endpoints (also through
+// IPv4-mapped IPv6 and NAT64). A scope entry that lies entirely inside one of
+// them is an explicit operator choice and is honoured; a wider entry such as
+// 0.0.0.0/0 or 169.0.0.0/8 does not reach them.
+var DefaultReservedCIDRs = []string{"0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "168.63.129.16/32", "100.100.100.200/32",
+	"::/128", "::1/128", "::ffff:0:0/96", "fe80::/10", "fd00:ec2::254/128", "fd20:ce::254/128", "64:ff9b::a9fe:0/112"}
+
+var defaultReservedPrefixes = mustParsePrefixes(DefaultReservedCIDRs)
+
 func mustParsePrefixes(raw []string) []netip.Prefix {
 	out := make([]netip.Prefix, 0, len(raw))
 	for _, s := range raw {
@@ -134,15 +145,21 @@ type EgressPolicy struct {
 	Dialer   func(ctx context.Context, network, addr string) (net.Conn, error)
 	Logger   *EgressLogger
 	// Never lists prefixes denied even when a scope CIDR covers them (the
-	// Kubernetes backend passes cluster and metadata ranges here).
+	// Kubernetes backend passes cluster and metadata ranges here, the Docker
+	// backend ARTEX's own networks and host bridge addresses).
 	Never []netip.Prefix
+	// Reserved lists prefixes that a scope CIDR opens only when the CIDR lies
+	// entirely inside the reserved prefix (NewEgressPolicy sets
+	// DefaultReservedCIDRs).
+	Reserved []netip.Prefix
 }
 
 // NewEgressPolicy parses comma-separated domain suffixes and IP/CIDR entries.
 func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogger) (*EgressPolicy, error) {
 	p := &EgressPolicy{
-		TaskID: taskID,
-		Logger: logger,
+		TaskID:   taskID,
+		Logger:   logger,
+		Reserved: defaultReservedPrefixes,
 	}
 	for _, d := range domains {
 		d = strings.ToLower(strings.TrimSpace(d))
@@ -211,15 +228,32 @@ func (p *EgressPolicy) inNever(addr netip.Addr) bool {
 	return false
 }
 
+// reservedFor returns the Reserved prefix containing addr, if any.
+func (p *EgressPolicy) reservedFor(addr netip.Addr) (netip.Prefix, bool) {
+	for _, pfx := range p.Reserved {
+		if pfx.Contains(addr) {
+			return pfx, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
 func (p *EgressPolicy) ipInScopeCIDR(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	if p.inNever(addr) {
 		return false
 	}
+	reserved, isReserved := p.reservedFor(addr)
 	for _, pfx := range p.CIDRs {
-		if pfx.Contains(addr) {
-			return true
+		if !pfx.Contains(addr) {
+			continue
 		}
+		// A scope CIDR wider than the reserved range around addr (0.0.0.0/0,
+		// 169.0.0.0/8) does not open it: only an explicit, narrower entry does.
+		if isReserved && (pfx.Bits() < reserved.Bits() || !reserved.Contains(pfx.Addr())) {
+			continue
+		}
+		return true
 	}
 	return false
 }
@@ -402,4 +436,52 @@ func (p *EgressPolicy) CheckURL(ctx context.Context, rawURL string) error {
 		}
 	}
 	return nil
+}
+
+var (
+	panelNeverOnce sync.Once
+	panelNever     []netip.Prefix
+)
+
+// PanelNeverPrefixes are the prefixes no task scope may open from the panel
+// process (WebFetch, HTTP custom tools, retests, the shared browser):
+// ARTEX_NEVER_CIDRS and, when the panel runs in a container, the subnets of
+// its own interfaces. Those are ARTEX's Compose networks (PostgreSQL, the
+// runner), which a broad private scope such as 172.16.0.0/12 would otherwise
+// open. On a bare-metal panel the host's LAN may be the target, so interface
+// subnets are only added inside a container. Computed once.
+func PanelNeverPrefixes() []netip.Prefix {
+	panelNeverOnce.Do(func() {
+		for _, c := range ParseCSV(os.Getenv("ARTEX_NEVER_CIDRS")) {
+			if pfx, err := netip.ParsePrefix(c); err == nil && pfx.Bits() > 0 {
+				panelNever = append(panelNever, pfx.Masked())
+			} else if addr, err := netip.ParseAddr(c); err == nil {
+				addr = addr.Unmap()
+				panelNever = append(panelNever, netip.PrefixFrom(addr, addr.BitLen()))
+			}
+		}
+		if _, err := os.Stat("/.dockerenv"); err != nil {
+			return
+		}
+		addrs, err := net.InterfaceAddrs()
+		if err != nil {
+			return
+		}
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			pfx, err := netip.ParsePrefix(ipn.String())
+			if err != nil {
+				continue
+			}
+			pfx = netip.PrefixFrom(pfx.Addr().Unmap(), pfx.Bits()).Masked()
+			if pfx.Addr().IsLoopback() || pfx.Addr().IsLinkLocalUnicast() || pfx.Bits() == 0 {
+				continue
+			}
+			panelNever = append(panelNever, pfx)
+		}
+	})
+	return panelNever
 }

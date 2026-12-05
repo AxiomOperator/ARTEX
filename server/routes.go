@@ -35,7 +35,10 @@ func (s *Server) handle(mux *apiMux, pattern string, p perm.Perm, h http.Handler
 //   - perm.Authenticated: 401 without a valid session. requireAuth exempts
 //     paths by prefix (/api/auth/...), and a wildcard pattern such as
 //     "GET /api/{kind}/items" also matches /api/auth/items; this check keeps
-//     such a route behind a session.
+//     such a route behind a session;
+//   - perm.Extension: 401 unless the token is a valid session or a valid
+//     browser-extension token. requireAuth lets an extension token through,
+//     so this is the only place that decides where it may be used.
 //
 // Requests that match no pattern (404, 405) go to the mux unchanged.
 func (s *Server) requirePerm(mux *apiMux) http.Handler {
@@ -45,6 +48,11 @@ func (s *Server) requirePerm(mux *apiMux) http.Handler {
 			case perm.Public:
 			case perm.Authenticated:
 				if !s.sessionOK(extractToken(r)) {
+					writeErr(w, 401, "Unauthorized")
+					return
+				}
+			case perm.Extension:
+				if tok := extractToken(r); !s.sessionOK(tok) && !s.extensionTokenOK(tok) {
 					writeErr(w, 401, "Unauthorized")
 					return
 				}

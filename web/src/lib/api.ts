@@ -945,6 +945,18 @@ export const api = {
       apply_rules: Boolean(req.apply_rules),
     });
   },
+  // Mints a token for the traffic capture browser extension. It is accepted
+  // only by POST /api/traffic/ingest, expires after 90 days, and is revoked by
+  // a password change or trafficExtensionTokensRevoke.
+  trafficExtensionTokenCreate: async () => {
+    if (MOCK) throw new Error(t("Extension tokens are not available in mock mode"));
+    return post<{ token: string; expires_at: string }>(`/traffic/extension-token`);
+  },
+  // Revokes every extension token minted so far.
+  trafficExtensionTokensRevoke: async () => {
+    if (MOCK) throw new Error(t("Extension tokens are not available in mock mode"));
+    return del<{ revoked: boolean }>(`/traffic/extension-token`);
+  },
   // Imports a raw HAR 1.2 JSON document into the traffic store.
   trafficImportHAR: async (rawJSON: string): Promise<TrafficHARImportResult> => {
     if (MOCK) throw new Error(t("HAR import is not available in mock mode"));

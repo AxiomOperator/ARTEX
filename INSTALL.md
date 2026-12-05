@@ -49,9 +49,10 @@ docker compose logs artex | grep "Setup token"
 ```bash
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
-# set ARTEX_RUNNER_TOKEN too: Compose refuses to start while it is empty
+cp .env.example .env            # set POSTGRES_PASSWORD (empty by default), optionally an LLM key
+# set ARTEX_RUNNER_TOKEN too: Compose refuses to start while either is empty
 # (openssl rand -hex 32)
+docker compose --profile build-only build artex-worker artex-egress-proxy   # sandbox images; up --build skips them
 docker compose up -d --build
 docker compose logs artex | grep "Setup token"
 ```
@@ -75,6 +76,7 @@ Docker Desktop serves host bind mounts in a way that defeats the agent isolation
 `artex` container can restart in a loop with `self-test failed`. Layer the named-volume file:
 
 ```bash
+docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build
 ```
 
@@ -133,6 +135,18 @@ Look for `self-test failed` or `crash` in the logs. On Docker Desktop, or with D
 WSL2 on `/mnt/c`, use the [Desktop overlay](#docker-desktop-on-windows-and-macos). On native Linux,
 check that `./data`, `./keys` and `./skills` are on a filesystem that enforces POSIX ownership, not a
 Windows or 9p mount.
+
+### A task pauses at once with `sandbox_unavailable`
+
+Run `docker compose logs artex | grep -F '[sandbox] runner unavailable'`. The text in parentheses is the
+runner's error:
+
+- `No such image: artex-egress-proxy:local` (or `artex-worker:local`): the per-task sandbox images
+  were never built, because they sit in the `build-only` profile and `docker compose up --build` skips
+  them. Build them with `docker compose --profile build-only build artex-worker artex-egress-proxy`,
+  then resume the task. Current versions refuse to start a task while an image is missing and say so.
+- `connection refused` or `EOF`: the runner restarted or crashed; see `docker compose logs artex-runner`.
+- Docker unavailable: the runner cannot reach the Docker socket (rootless Podman: set `ARTEX_DOCKER_SOCK`).
 
 ### SELinux denies access to `./data`, `./keys` or `./skills`
 
@@ -200,8 +214,8 @@ until the next tagged release.
 
 ## Update and back up
 
-Update a checkout build with `./update.sh`, or rebuild with `docker compose up -d --build` after a
-`git pull`. Back up PostgreSQL, `./data` and `./keys`: see [Backups](README.md#backups). A database
+Update a checkout build with `./update.sh`, or after a `git pull` rebuild with
+`docker compose --profile build-only build artex-worker artex-egress-proxy` followed by `docker compose up -d --build`. Back up PostgreSQL, `./data` and `./keys`: see [Backups](README.md#backups). A database
 dump without `keys/secret.key` cannot restore the encrypted secrets.
 
 ## Getting help

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Autumn-27/artex/netguard"
 )
 
 // Remote MCP endpoints are configured by the operator, and persistence tools
@@ -25,57 +27,14 @@ func allowLocalTargets() bool {
 	return v == "1" || strings.EqualFold(v, "true")
 }
 
-// isBlockedDialIP mirrors notify's isBlockedDialIP. RFC1918 ranges are
-// intentionally allowed: LAN MCP servers are a normal deployment, while
-// loopback, link-local (including 169.254.169.254), unspecified and multicast
-// are the sensitive addresses the default should refuse.
-// Cloud metadata services outside link-local: Alibaba Cloud (100.100.100.200),
-// the Azure WireServer (168.63.129.16) and the AWS IMDS IPv6 endpoint
-// (fd00:ec2::254, a unique-local address).
-var (
-	metadataIPs = []net.IP{
-		net.IPv4(100, 100, 100, 200),
-		net.IPv4(168, 63, 129, 16),
-		net.ParseIP("fd00:ec2::254"),
-	}
-	_, nat64Prefix, _ = net.ParseCIDR("64:ff9b::/96")
-	// RFC 8215 local-use NAT64 prefix. The operator chooses where the IPv4
-	// address sits inside it, so the whole prefix is refused.
-	_, nat64LocalPrefix, _ = net.ParseCIDR("64:ff9b:1::/48")
-)
+// isBlockedDialIP and dialAllowed are the shared netguard policy (also used by
+// notify/): loopback, link-local (including 169.254.169.254), unspecified,
+// multicast, cloud metadata and NAT64 forms of them. RFC1918 ranges stay
+// allowed because LAN MCP servers are a normal deployment.
+// ARTEX_MCP_ALLOW_LOCAL exempts loopback only.
+func isBlockedDialIP(ip net.IP) bool { return netguard.IsBlockedDialIP(ip) }
 
-func isBlockedDialIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	// IPv4-mapped IPv6 must be converted back or it bypasses the IPv4 checks.
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	} else if len(ip) == net.IPv6len && nat64Prefix != nil && nat64Prefix.Contains(ip) {
-		// Check the embedded IPv4 address in RFC 6052 well-known NAT64 prefix.
-		return isBlockedDialIP(net.IPv4(ip[12], ip[13], ip[14], ip[15]))
-	}
-	if nat64LocalPrefix != nil && nat64LocalPrefix.Contains(ip) {
-		return true
-	}
-	for _, m := range metadataIPs {
-		if ip.Equal(m) {
-			return true
-		}
-	}
-	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
-}
-
-// dialAllowed applies the guard to one dialled IP. ARTEX_MCP_ALLOW_LOCAL lets
-// a local MCP server through: it exempts loopback (127.0.0.0/8, ::1 and their
-// IPv4-mapped forms) and nothing else.
-func dialAllowed(ip net.IP, allowLocal bool) bool {
-	if allowLocal && ip != nil && ip.IsLoopback() {
-		return true
-	}
-	return !isBlockedDialIP(ip)
-}
+func dialAllowed(ip net.IP, allowLocal bool) bool { return netguard.DialAllowed(ip, allowLocal) }
 
 // blockInternalDial is a Dialer.Control hook: it sees the address actually
 // dialled, so it also covers DNS rebinding and same-origin redirects.

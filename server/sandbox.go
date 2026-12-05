@@ -74,6 +74,10 @@ func (s *Server) checkSandboxReady(ctx context.Context) error {
 	if !h.OK || !h.Docker {
 		return fmt.Errorf("cannot start task: %w (health ok=%v docker=%v)", sandbox.ErrDockerUnavailable, h.OK, h.Docker)
 	}
+	if len(h.MissingImages) > 0 {
+		return fmt.Errorf("cannot start task: %w: image(s) %s not found on the runner's Docker host; build them with `%s`",
+			sandbox.ErrProvisionFailed, strings.Join(h.MissingImages, ", "), sandbox.BuildImagesHint)
+	}
 	return nil
 }
 

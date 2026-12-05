@@ -58,13 +58,35 @@ normalize_env(){
   ok ".env converted from CRLF to LF"
 }
 
+# rand_token prints 32 random bytes as 64 hex characters: the runner refuses a
+# shorter ARTEX_RUNNER_TOKEN.
+rand_token(){ head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
 # ensure_runner_token fills ARTEX_RUNNER_TOKEN in .env once. The panel and the
 # runner authenticate the internal execution API with it; an empty value makes
-# the panel fail closed, so an existing .env gets one before the upgrade.
+# the panel fail closed, so the token is generated with an existing .env.
+# Older installs generated a 24-character token, below the runner's 32-byte
+# minimum. With the bundled runner (both sides read this .env) it is replaced;
+# with an external runner it is only reported, because that runner holds its own
+# copy and would stop accepting the panel.
 ensure_runner_token(){
   [ -f .env ] || return 0
-  grep -q '^ARTEX_RUNNER_TOKEN=[^[:space:]]' .env && return 0
-  set_env ARTEX_RUNNER_TOKEN "$(rand)"
+  local cur url
+  cur="$(sed -n 's/^ARTEX_RUNNER_TOKEN=//p' .env | tail -n 1 | tr -d '[:space:]')"
+  if [ -n "$cur" ] && [ "${#cur}" -ge 32 ]; then
+    return 0
+  fi
+  if [ -n "$cur" ]; then
+    url="$(sed -n 's/^ARTEX_RUNNER_URL=//p' .env | tail -n 1 | tr -d '[:space:]')"
+    if [ -n "$url" ] && [ "$url" != "http://artex-runner:8789" ]; then
+      warn "ARTEX_RUNNER_TOKEN is shorter than 32 characters and the runner is external ($url): set the same new value (openssl rand -hex 32) on both sides"
+      return 0
+    fi
+    set_env ARTEX_RUNNER_TOKEN "$(rand_token)"
+    ok "ARTEX_RUNNER_TOKEN replaced with a 64-character token (the old one was too short)"
+    return 0
+  fi
+  set_env ARTEX_RUNNER_TOKEN "$(rand_token)"
   ok "ARTEX_RUNNER_TOKEN generated"
 }
 

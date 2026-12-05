@@ -2810,5 +2810,18 @@
   "Allow rules do not apply to this gate: they set asset scope and the sandbox egress list. The gate asks for every target until an approval pins it.": "允许规则不作用于该门禁：它们只设定资产范围和沙盒出站清单。在获得审批固定之前，门禁会对每个目标发起请求。",
   "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "门禁已关闭，但该任务带有阻止规则：这些规则会被保存，但不会针对网络目标进行评估。",
   "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.": "有 {count} 个未完成任务关闭了目标审批（其中 {optOut} 个为明确关闭）。其他网络控制仍单独生效。",
-  "Target-gate status is unavailable. Check task settings before proceeding.": "目标审批状态暂时不可用。继续之前请检查任务设置。"
+  "Target-gate status is unavailable. Check task settings before proceeding.": "目标审批状态暂时不可用。继续之前请检查任务设置。",
+  "Could not create the token: {error}": "无法创建令牌：{error}",
+  "All extension tokens revoked": "已撤销所有扩展令牌",
+  "Could not revoke the tokens: {error}": "无法撤销令牌：{error}",
+  "Token copied": "令牌已复制",
+  "Copy failed": "复制失败",
+  "Extension token": "扩展令牌",
+  "Browser extension token": "浏览器扩展令牌",
+  "Paste this token into the traffic capture extension. It can only upload captured traffic, expires after 90 days, and stops working when you change the password or revoke extension tokens.": "将此令牌粘贴到流量捕获扩展中。它只能上传捕获的流量，90 天后过期，并在你修改密码或撤销扩展令牌后失效。",
+  "Expires {date}. It is shown only once.": "{date} 过期。仅显示一次。",
+  "Revoke all extension tokens": "撤销所有扩展令牌",
+  "Create another": "再创建一个",
+  "Create token": "创建令牌",
+  "Extension tokens are not available in mock mode": "模拟模式下不可用扩展令牌"
 }

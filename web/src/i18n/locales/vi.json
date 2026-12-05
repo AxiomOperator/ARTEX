@@ -2810,5 +2810,18 @@
   "Allow rules do not apply to this gate: they set asset scope and the sandbox egress list. The gate asks for every target until an approval pins it.": "Quy tắc cho phép không áp dụng cho cổng này: chúng đặt phạm vi tài sản và danh sách ra ngoài của sandbox. Cổng sẽ hỏi cho mọi đích cho đến khi một phê duyệt ghim nó.",
   "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "Cổng đang tắt và tác vụ này có quy tắc chặn: chúng sẽ được lưu nhưng không bao giờ được đánh giá cho đích mạng.",
   "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.": "Phê duyệt mục tiêu đã tắt cho {count} tác vụ chưa hoàn tất ({optOut} tác vụ được tắt rõ ràng). Các biện pháp kiểm soát mạng khác vẫn áp dụng riêng.",
-  "Target-gate status is unavailable. Check task settings before proceeding.": "Không thể xem trạng thái phê duyệt mục tiêu. Hãy kiểm tra cài đặt tác vụ trước khi tiếp tục."
+  "Target-gate status is unavailable. Check task settings before proceeding.": "Không thể xem trạng thái phê duyệt mục tiêu. Hãy kiểm tra cài đặt tác vụ trước khi tiếp tục.",
+  "Could not create the token: {error}": "Không thể tạo token: {error}",
+  "All extension tokens revoked": "Đã thu hồi tất cả token tiện ích",
+  "Could not revoke the tokens: {error}": "Không thể thu hồi token: {error}",
+  "Token copied": "Đã sao chép token",
+  "Copy failed": "Sao chép thất bại",
+  "Extension token": "Token tiện ích",
+  "Browser extension token": "Token tiện ích trình duyệt",
+  "Paste this token into the traffic capture extension. It can only upload captured traffic, expires after 90 days, and stops working when you change the password or revoke extension tokens.": "Dán token này vào tiện ích ghi lưu lượng. Token chỉ có thể tải lên lưu lượng đã ghi, hết hạn sau 90 ngày và ngừng hoạt động khi bạn đổi mật khẩu hoặc thu hồi token tiện ích.",
+  "Expires {date}. It is shown only once.": "Hết hạn {date}. Token chỉ hiển thị một lần.",
+  "Revoke all extension tokens": "Thu hồi tất cả token tiện ích",
+  "Create another": "Tạo token khác",
+  "Create token": "Tạo token",
+  "Extension tokens are not available in mock mode": "Token tiện ích không khả dụng ở chế độ mô phỏng"
 }

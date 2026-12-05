@@ -423,6 +423,26 @@ WHERE id=$1 AND exploration_id=$2 AND kind='intent'
 	return n > 0, nil
 }
 
+// RestoreReopenedIntent undoes a rerun's ReopenIntent/ReopenBlockedIntents when
+// the follow-up admission failed. It only acts while the intent is still 'open'
+// and unclaimed: if a worker claimed it in the meantime the running claim wins and
+// nothing is written (returns false). blockedReason is restored for 'blocked'.
+func (s *ExplorationStore) RestoreReopenedIntent(id int64, state, blockedReason string) (bool, error) {
+	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
+	reason := ""
+	if state == "blocked" {
+		reason = blockedReason
+	}
+	res, err := s.db.Exec(`UPDATE exploration_nodes
+SET state=$1, blocked_reason=NULLIF($5,''), content_version=content_version+1, completed_at = CASE WHEN $4 THEN now() ELSE NULL END
+WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='open'`, state, id, s.expID, terminal, reason)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // ReopenBlockedIntents flips EVERY 'blocked' intent in this exploration back to 'open'
 // (batch rerun after e.g. an LLM/network outage that blocked many at once). Returns the
 // number reopened. Workers resume from their transcripts; kept graph writes remain.

@@ -56,6 +56,7 @@ import type { TrafficExchange } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
+import { ExtensionTokenButton } from "./_components/extension-token-dialog";
 import { ReplayPanel } from "./_components/replay-panel";
 import { StreamMessagesPanel } from "./_components/stream-messages";
 import { TamperHooksPanel } from "./_components/tamper-hooks-panel";
@@ -441,6 +442,7 @@ export default function TrafficPage() {
             {harExporting ? <Loader2Icon className="size-3.5 animate-spin" /> : <DownloadIcon className="size-3.5" />}
             {harExporting ? t("Exporting HAR…") : t("Export HAR")}
           </Button>
+          <ExtensionTokenButton />
         </div>
       </div>
 

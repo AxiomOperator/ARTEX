@@ -46,5 +46,33 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 			return fmt.Errorf("rule %q: %w", r.name, err)
 		}
 	}
-	return d.SetSetting("intercept_persistence_rules_v1", "done")
+	if err := d.SetSetting("intercept_persistence_rules_v1", "done"); err != nil {
+		return err
+	}
+	return d.seedDestructiveApprovalRules()
 }
+
+// seedDestructiveApprovalRules adds the built-in approval for platform tools that
+// irreversibly delete shared data (delete_assets_by_host hard-deletes from the
+// global, cross-task asset library). It has its own settings flag so existing
+// installs that already ran the v1 persistence seed still receive it once, and an
+// operator's later disable is never undone on restart.
+func (d *DB) seedDestructiveApprovalRules() error {
+	if v, _, _ := d.GetSetting("intercept_destructive_rules_v1"); v == "done" {
+		return nil
+	}
+	const name = DestructiveAssetDeleteRuleName
+	if _, err := d.Exec(`
+INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
+SELECT $1, true, 95, 'tool_name', 'regex', $2, 'ask', $3, false, 60, 'deny'
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
+		name, `^delete_assets_by_host$`,
+		"Approval needed: the agent asks to hard-delete every asset for a host from the global asset library, shared by all tasks. A root domain also removes its subdomains, services and endpoints. This cannot be undone.",
+	); err != nil {
+		return fmt.Errorf("rule %q: %w", name, err)
+	}
+	return d.SetSetting("intercept_destructive_rules_v1", "done")
+}
+
+// DestructiveAssetDeleteRuleName is the built-in ask rule for delete_assets_by_host.
+const DestructiveAssetDeleteRuleName = "[built-in] Destructive change: delete assets by host"

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -176,6 +177,10 @@ func (t *sandboxBashTool) Call(ctx context.Context, input json.RawMessage, tc *a
 			// (the retry loop only burns LLM turns).
 			return actool.Errorf("Error: Bash cannot run here: this standalone conversation has no sandbox execution context, and ARTEX_SANDBOX=required allows no local fallback. Do not retry Bash in this conversation; ask the operator to run this work as a task (or set ARTEX_SANDBOX=off)."), nil
 		}
+		if errors.Is(err, sandbox.ErrExecFailed) {
+			// One command failed in a working sandbox: the task keeps running.
+			return actool.Errorf(fmt.Sprintf("Error: the sandbox could not run this command or confirm that it finished (%v). The worker may have been reset: background processes and files outside /workspace are gone, /workspace is kept. You may retry once; if it fails again, change the command.", err)), nil
+		}
 		return actool.Errorf(fmt.Sprintf("Error: sandbox execution failed (ARTEX_SANDBOX=required, no local fallback): %v", err)), nil
 	}
 	return formatSandboxExecResult(resp, tc), nil
@@ -224,6 +229,7 @@ func SandboxEgressPolicy(ctx context.Context) *sandbox.EgressPolicy {
 	if err != nil {
 		pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
 	}
+	pol.Never = append(pol.Never, sandbox.PanelNeverPrefixes()...)
 	return pol
 }
 
@@ -250,6 +256,11 @@ func sandboxScopeDialContextDynamic(label string, policyFn func(context.Context)
 		}
 		if policy == nil {
 			return nil, fmt.Errorf("sandbox %s blocked: missing task egress policy", label)
+		}
+		if egress.IsRecordingProxyAddr(addr) {
+			// ARTEX's own recording proxy: each request on the connection is
+			// checked and pinned to the approved address (sandbox_pin.go).
+			return dialRecordingProxy(ctx, label, policy, network, addr, baseDial)
 		}
 		host, portStr, err := net.SplitHostPort(addr)
 		if err != nil {

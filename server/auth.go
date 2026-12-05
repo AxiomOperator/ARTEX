@@ -377,7 +377,9 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 401, "Unauthorized")
 			return
 		}
-		if !s.sessionOK(tok) {
+		// An extension token passes here only so requirePerm can admit it on
+		// perm.Extension routes; it refuses it everywhere else.
+		if !s.sessionOK(tok) && !s.extensionTokenOK(tok) {
 			writeErr(w, 401, "token is invalid or expired")
 			return
 		}
@@ -515,6 +517,7 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		Password   string `json:"password"`
 		SetupToken string `json:"setup_token"`
 	}
+	limitAuthBody(w, r)
 	if err := decode(w, r, &req); err != nil || req.Password == "" {
 		writeErr(w, 400, "Password cannot be empty")
 		return
@@ -579,6 +582,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		OldPassword string `json:"old_password"`
 		NewPassword string `json:"new_password"`
 	}
+	limitAuthBody(w, r)
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, "Invalid request format")
 		return
@@ -631,7 +635,7 @@ func (s *Server) passwordChangeWait(r *http.Request) time.Duration {
 	if s.pwdLimit == nil {
 		return 0
 	}
-	ip := clientIP(r, s.trustedProxies)
+	ip := limiterKey(clientIP(r, s.trustedProxies))
 	tok := pwdLimitTokenPrefix + extractToken(r)
 	return max(s.pwdLimit.allow(ip), s.pwdLimit.allow(tok))
 }
@@ -640,7 +644,7 @@ func (s *Server) passwordChangeReset(r *http.Request) {
 	if s.pwdLimit == nil {
 		return
 	}
-	s.pwdLimit.reset(clientIP(r, s.trustedProxies))
+	s.pwdLimit.reset(limiterKey(clientIP(r, s.trustedProxies)))
 	s.pwdLimit.reset(pwdLimitTokenPrefix + extractToken(r))
 }
 
@@ -658,7 +662,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 // against the caller's IP (s.loginLimit, keyed by clientIP) and a successful
 // one clears it. There is no per-account lockout and no password length check here.
 func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(string) (string, bool, error)) {
-	ip := clientIP(r, s.trustedProxies)
+	ip := limiterKey(clientIP(r, s.trustedProxies))
 	if wait := s.loginLimit.allow(ip); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
@@ -669,6 +673,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
+	limitAuthBody(w, r)
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, "Invalid request format")
 		return
@@ -677,6 +682,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		writeErr(w, 401, "Incorrect username or password")
 		return
 	}
+	if s.pwdState.Load() == pwdUnreadable {
+		s.loadPasswordVersion()
+	}
+	if s.pwdState.Load() == pwdUnreadable {
+		writeErr(w, 503, errDataSourceUnavailable)
+		return
+	}
+	// Capture the version before reading the hash. A password change commits the
+	// new hash before it publishes the new version, so a hash read after this
+	// point that still verifies the old password means version is the old one
+	// too: the token is signed for the hash that was actually checked, and a
+	// change racing this login revokes it instead of upgrading it (#review).
+	version := s.pwdVersion.Load()
 	hash, ok, err := getSetting(s.passwordHashKey())
 	if err != nil {
 		writeErr(w, 503, errDataSourceUnavailable)
@@ -691,14 +709,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		return
 	}
 	s.loginLimit.reset(ip)
-	if s.pwdState.Load() == pwdUnreadable {
-		s.loadPasswordVersion()
-	}
-	if s.pwdState.Load() == pwdUnreadable {
-		writeErr(w, 503, errDataSourceUnavailable)
-		return
-	}
-	tok, err := signJWTVersion(s.jwtKey, s.pwdVersion.Load())
+	tok, err := signJWTVersion(s.jwtKey, version)
 	if err != nil {
 		writeErr(w, 500, "token generation failed")
 		return

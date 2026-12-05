@@ -99,7 +99,7 @@ func (f *fakeBackend) Delete(_ context.Context, taskID string) error {
 
 func TestRunnerHTTPAuthAndEndpoints(t *testing.T) {
 	fb := newFakeBackend()
-	rs, err := NewRunnerServer("super-runner-tok", "test-v1", fb)
+	rs, err := NewRunnerServer("super-runner-tok-0123456789abcdef", "test-v1", fb)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRunnerHTTPAuthAndEndpoints(t *testing.T) {
 		t.Fatalf("health without token: %v, want ErrUnauthorized", err)
 	}
 
-	cl := NewClient(srv.URL, "super-runner-tok")
+	cl := NewClient(srv.URL, "super-runner-tok-0123456789abcdef")
 	h, err := cl.Health(context.Background())
 	if err != nil || !h.OK || !h.Docker || h.Version != "test-v1" || h.Workers != 0 {
 		t.Fatalf("health = %+v err=%v", h, err)

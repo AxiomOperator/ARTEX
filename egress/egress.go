@@ -176,6 +176,22 @@ func New(p Profile) *Governor {
 
 func (g *Governor) off() bool { return g.p.RPS <= 0 }
 
+// DropCache forgets every cached response, so the next GET of each URL is
+// sent again and passes the dial-time gates (target pins, sandbox policy)
+// as they stand now. Call it when an approval is revoked: a cache hit never
+// dials, so it would otherwise keep serving a response fetched under the old
+// approval until its TTL ran out. Requests still in flight are kept; they
+// finish under the decision they were dialled with.
+func (g *Governor) DropCache() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for k, f := range g.flights {
+		if !f.exp.IsZero() {
+			delete(g.flights, k)
+		}
+	}
+}
+
 // Profile is the profile g was built for.
 func (g *Governor) Profile() Profile { return g.p }
 

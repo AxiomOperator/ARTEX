@@ -143,8 +143,7 @@ var DefaultProxyDeniedCIDRs = []string{
 // kubeNeverCIDRs are never reachable through a task's proxy, whatever its scope.
 // It includes the unspecified addresses (0.0.0.0/8, ::), which reach the proxy's
 // own host, IPv4-mapped IPv6, and link-local reached through NAT64.
-var kubeNeverCIDRs = []string{"0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "168.63.129.16/32", "100.100.100.200/32",
-	"::/128", "::1/128", "::ffff:0:0/96", "fe80::/10", "fd00:ec2::254/128", "fd20:ce::254/128", "64:ff9b::a9fe:0/112"}
+var kubeNeverCIDRs = DefaultReservedCIDRs
 
 // kubeProbePublicAddr is dialled from the worker to prove it has no direct egress.
 // A deny probe passes only when it prints kubeProbeBlocked.
@@ -1230,7 +1229,7 @@ func (b *KubernetesBackend) Exec(ctx context.Context, taskID string, req ExecReq
 	start := time.Now()
 	kt, err := b.ensureTask(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs)
 	if err != nil {
-		return ExecResponse{}, err
+		return ExecResponse{}, ProvisionErr(err)
 	}
 	timeout := time.Duration(req.TimeoutMS) * time.Millisecond
 	execCtx, cancel := context.WithTimeout(ctx, timeout+12*time.Second)
@@ -1239,7 +1238,10 @@ func (b *KubernetesBackend) Exec(ctx context.Context, taskID string, req ExecReq
 	stdout, stderr, truncated, code, err := b.podExec(execCtx, kt.workerPod, kubeExecArgv(req, kt.proxyIP), MaxOutputBytes)
 	if err != nil {
 		// The command may still run (cancelled, stream broken, read limit hit).
-		return ExecResponse{}, errors.Join(err, b.killWorker(context.WithoutCancel(ctx), taskID, kt.workerUID))
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("exec overran its deadline: %v", err)
+		}
+		return ExecResponse{}, ExecErr(errors.Join(err, b.killWorker(context.WithoutCancel(ctx), taskID, kt.workerUID)))
 	}
 	// Same rule as DockerBackend: artex-exec-wrap exits 124 when it enforces
 	// timeout_ms, but the command can exit 124 itself. Only the wrapper's timeout
@@ -1248,7 +1250,7 @@ func (b *KubernetesBackend) Exec(ctx context.Context, taskID string, req ExecReq
 	timedOut := code == 124 && time.Since(execStart) >= timeout
 	if timedOut {
 		if err := b.killWorker(context.WithoutCancel(ctx), taskID, kt.workerUID); err != nil {
-			return ExecResponse{}, err
+			return ExecResponse{}, ExecErr(err)
 		}
 	}
 	return ExecResponse{

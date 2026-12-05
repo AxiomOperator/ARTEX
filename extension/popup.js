@@ -12,11 +12,40 @@ async function refreshState() {
   $("error").textContent = st.capturing ? "" : (st.lastError || "");
 }
 
+// tokenKind reads the (unverified) audience of a pasted JWT so the popup can
+// warn when it is the operator's full session token rather than an extension
+// token. The server is what enforces the difference; this is only a hint.
+function tokenKind(tok) {
+  try {
+    const part = tok.split(".")[1] || "";
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const aud = [].concat(JSON.parse(json).aud || []);
+    if (aud.includes("artex-extension")) return "extension";
+    return "session";
+  } catch (_) {
+    return "unknown";
+  }
+}
+
+function showTokenWarning(token) {
+  $("warn").textContent = token && tokenKind(token) === "session" ? SESSION_TOKEN_WARNING : "";
+}
+
+const SESSION_TOKEN_WARNING =
+  "This is your full ARTEX session token. Create an extension token instead " +
+  "(Traffic page → Extension token): it can only upload captured traffic.";
+
 $("save").addEventListener("click", async () => {
-  await chrome.storage.local.set({
-    serverUrl: $("serverUrl").value.trim(),
-    token: $("token").value.trim(),
-  });
+  const serverUrl = $("serverUrl").value.trim();
+  const urlErr = artexServerUrlError(serverUrl);
+  if (urlErr) {
+    $("error").textContent = urlErr;
+    return;
+  }
+  const token = $("token").value.trim();
+  $("error").textContent = "";
+  showTokenWarning(token);
+  await chrome.storage.local.set({ serverUrl, token });
   $("save").textContent = "Saved ✓";
   setTimeout(() => ($("save").textContent = "Save settings"), 1200);
 });
@@ -41,6 +70,7 @@ $("flush").addEventListener("click", async () => {
   const { serverUrl = "", token = "" } = await chrome.storage.local.get(["serverUrl", "token"]);
   $("serverUrl").value = serverUrl;
   $("token").value = token;
+  showTokenWarning(token);
   refreshState();
   setInterval(refreshState, 1500);
 })();

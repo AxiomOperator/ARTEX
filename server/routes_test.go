@@ -28,6 +28,12 @@ var wantPublicRoutes = []string{
 	"GET /api/ready",
 }
 
+// The routes a browser-extension token may call (perm.Extension). Adding one
+// widens what a leaked extension token can do: keep this list short.
+var wantExtensionRoutes = []string{
+	"POST /api/traffic/ingest",
+}
+
 // Every API route is registered with a permission, and the public ones are
 // exactly the routes requireAuth exempts.
 func TestEveryRouteHasPermission(t *testing.T) {
@@ -36,11 +42,13 @@ func TestEveryRouteHasPermission(t *testing.T) {
 	if len(mux.perms) < 250 {
 		t.Fatalf("only %d routes recorded; the route table looks incomplete", len(mux.perms))
 	}
-	var public []string
+	var public, extension []string
 	for pattern, p := range mux.perms {
 		switch p {
 		case perm.Public:
 			public = append(public, pattern)
+		case perm.Extension:
+			extension = append(extension, pattern)
 		case perm.Authenticated:
 		default:
 			t.Errorf("%s: unknown permission %v", pattern, p)
@@ -51,6 +59,10 @@ func TestEveryRouteHasPermission(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(public, want) {
 		t.Errorf("public routes = %v, want %v", public, want)
+	}
+	slices.Sort(extension)
+	if !slices.Equal(extension, wantExtensionRoutes) {
+		t.Errorf("extension routes = %v, want %v", extension, wantExtensionRoutes)
 	}
 
 	// requireAuth without a token: a route is served only if it is public.

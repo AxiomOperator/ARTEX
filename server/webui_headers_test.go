@@ -13,7 +13,7 @@ var sharedHeaders = map[string]string{
 	"X-Content-Type-Options":  "nosniff",
 	"Referrer-Policy":         "same-origin",
 	"X-Frame-Options":         "SAMEORIGIN",
-	"Content-Security-Policy": "frame-ancestors 'self'; img-src 'self' data: blob:",
+	"Content-Security-Policy": consoleCSP,
 }
 
 // consoleOnlyHeaders must stay off the API: they are document headers.
@@ -130,6 +130,18 @@ func TestConsoleCSPImgSrc(t *testing.T) {
 		}
 		if got, want := directives["frame-ancestors"], "frame-ancestors 'self'"; got != want {
 			t.Errorf("%s: CSP frame-ancestors = %q, want %q (full policy %q)", path, got, want, csp)
+		}
+		// Injected script must not be able to ship data off-origin with fetch, and
+		// plugins, <base> rewrites and off-origin form posts stay closed.
+		for name, want := range map[string]string{
+			"connect-src": "connect-src 'self'",
+			"object-src":  "object-src 'none'",
+			"base-uri":    "base-uri 'self'",
+			"form-action": "form-action 'self'",
+		} {
+			if got := directives[name]; got != want {
+				t.Errorf("%s: CSP %s = %q, want %q (full policy %q)", path, name, got, want, csp)
+			}
 		}
 	}
 }

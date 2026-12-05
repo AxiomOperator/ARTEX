@@ -53,6 +53,10 @@ type assetEntry struct {
 	etag   string
 	gzETag string
 	ctype  string
+	// csp is the Content-Security-Policy of an HTML document: consoleCSP with
+	// the hashes of the document's own inline scripts. Empty for other types,
+	// which keep the strict policy securityHeaders set.
+	csp string
 }
 
 // assetCache holds entries keyed by path within the embedded tree.
@@ -67,6 +71,9 @@ func loadAsset(fsys fs.FS, name string) (*assetEntry, error) {
 		return nil, err
 	}
 	e := &assetEntry{raw: raw, ctype: assetContentType(name)}
+	if strings.HasPrefix(e.ctype, "text/html") {
+		e.csp = documentCSP(inlineScriptHashes(raw))
+	}
 	sum := sha256.Sum256(raw)
 	e.etag = `"` + hex.EncodeToString(sum[:16]) + `"`
 	if len(raw) >= assetGzipMinBytes && assetCompressible(e.ctype) {
@@ -143,6 +150,9 @@ func serveWebAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS, name stri
 	h := w.Header()
 	h.Set("Content-Type", e.ctype)
 	h.Add("Vary", "Accept-Encoding")
+	if e.csp != "" {
+		h.Set("Content-Security-Policy", e.csp)
+	}
 	if immutable {
 		h.Set("Cache-Control", immutableValue)
 	} else {

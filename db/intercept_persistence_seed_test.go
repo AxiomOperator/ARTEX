@@ -32,3 +32,25 @@ func TestSeedPersistenceApprovalRulesIsIdempotent(t *testing.T) {
 		t.Errorf("settings flag = %q, want done", v)
 	}
 }
+
+// Installs that already ran the v1 persistence seed still get the destructive
+// asset-delete approval exactly once.
+func TestSeedDestructiveApprovalRuleOnExistingInstall(t *testing.T) {
+	d := openTargetDB(t)
+	for range 2 {
+		if _, err := d.Exec(`DELETE FROM settings WHERE key = 'intercept_destructive_rules_v1'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.seedPersistenceApprovalRules(); err != nil {
+			t.Fatalf("seed re-run failed: %v", err)
+		}
+	}
+	var n int
+	var action, pattern string
+	if err := d.QueryRow(`SELECT count(*), max(action), max(pattern) FROM intercept_rules WHERE name = $1`, DestructiveAssetDeleteRuleName).Scan(&n, &action, &pattern); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || action != "ask" || pattern != `^delete_assets_by_host$` {
+		t.Fatalf("rows=%d action=%q pattern=%q", n, action, pattern)
+	}
+}

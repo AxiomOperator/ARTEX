@@ -2810,5 +2810,18 @@
   "Allow rules do not apply to this gate: they set asset scope and the sandbox egress list. The gate asks for every target until an approval pins it.": "İzin kuralları bu kapıya uygulanmaz: varlık kapsamını ve sandbox giden trafik listesini belirler. Bir onay sabitleyene kadar kapı her hedef için izin ister.",
   "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "Kapı kapalı ve bu görevde engelleme kuralları var: saklanırlar ama ağ hedefleri için hiç değerlendirilmezler.",
   "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.": "Hedef onayları {count} tamamlanmamış görev için kapalı ({optOut} açıkça devre dışı bırakılmış). Diğer ağ denetimleri ayrıca uygulanır.",
-  "Target-gate status is unavailable. Check task settings before proceeding.": "Hedef onayı durumu kullanılamıyor. Devam etmeden önce görev ayarlarını kontrol edin."
+  "Target-gate status is unavailable. Check task settings before proceeding.": "Hedef onayı durumu kullanılamıyor. Devam etmeden önce görev ayarlarını kontrol edin.",
+  "Could not create the token: {error}": "Token oluşturulamadı: {error}",
+  "All extension tokens revoked": "Tüm eklenti tokenları iptal edildi",
+  "Could not revoke the tokens: {error}": "Tokenlar iptal edilemedi: {error}",
+  "Token copied": "Token kopyalandı",
+  "Copy failed": "Kopyalama başarısız",
+  "Extension token": "Eklenti tokenı",
+  "Browser extension token": "Tarayıcı eklentisi tokenı",
+  "Paste this token into the traffic capture extension. It can only upload captured traffic, expires after 90 days, and stops working when you change the password or revoke extension tokens.": "Bu tokenı trafik yakalama eklentisine yapıştırın. Yalnızca yakalanan trafiği yükleyebilir, 90 gün sonra sona erer ve parolayı değiştirdiğinizde ya da eklenti tokenlarını iptal ettiğinizde çalışmayı bırakır.",
+  "Expires {date}. It is shown only once.": "{date} tarihinde sona erer. Yalnızca bir kez gösterilir.",
+  "Revoke all extension tokens": "Tüm eklenti tokenlarını iptal et",
+  "Create another": "Bir tane daha oluştur",
+  "Create token": "Token oluştur",
+  "Extension tokens are not available in mock mode": "Eklenti tokenları sahte (mock) modda kullanılamaz"
 }

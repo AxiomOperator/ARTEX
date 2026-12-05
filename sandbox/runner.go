@@ -23,6 +23,13 @@ type Backend interface {
 	Delete(ctx context.Context, taskID string) error
 }
 
+// ImageChecker is implemented by backends that can report which of the images
+// they launch per task are absent, so a task is refused before it starts
+// instead of pausing on its first command.
+type ImageChecker interface {
+	MissingImages(ctx context.Context) []string
+}
+
 // RunnerServer implements the pinned HTTP API from CONTRACT.md §3.
 type RunnerServer struct {
 	token   string
@@ -31,11 +38,21 @@ type RunnerServer struct {
 	mux     *http.ServeMux
 }
 
-// NewRunnerServer builds an authenticated RunnerServer. Empty token is refused.
+// MinRunnerTokenLen is the shortest ARTEX_RUNNER_TOKEN the runner accepts.
+// Whoever holds the token runs commands with any scope, so a short, guessable
+// one is refused. install.sh and update.sh generate 64 hex characters and
+// replace an older, shorter token for the bundled runner; the documented manual
+// command is `openssl rand -hex 32`.
+const MinRunnerTokenLen = 32
+
+// NewRunnerServer builds an authenticated RunnerServer. An empty or short token is refused.
 func NewRunnerServer(token, version string, backend Backend) (*RunnerServer, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return nil, errors.New("ARTEX_RUNNER_TOKEN is required")
+	}
+	if len(token) < MinRunnerTokenLen {
+		return nil, fmt.Errorf("ARTEX_RUNNER_TOKEN is too short (%d bytes, need at least %d): run ./update.sh, which replaces it for the bundled runner, or set the same new value from `openssl rand -hex 32` in .env for both the panel and the runner", len(token), MinRunnerTokenLen)
 	}
 	if version == "" {
 		version = "dev"
@@ -83,6 +100,11 @@ func (rs *RunnerServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 		Docker:  dockerOK,
 		Workers: workers,
 		Version: rs.version,
+	}
+	// Missing images keep the health check green (the stack still starts and
+	// the operator sees the reason in the UI); the panel refuses a task start.
+	if ic, ok := rs.backend.(ImageChecker); ok && dockerOK {
+		resp.MissingImages = ic.MissingImages(r.Context())
 	}
 	if !dockerOK {
 		writeRunnerJSON(w, http.StatusConflict, resp)
@@ -155,6 +177,12 @@ func (rs *RunnerServer) writeBackendErr(w http.ResponseWriter, err error) {
 		writeRunnerErr(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrDockerUnavailable):
 		writeRunnerErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, ErrProvisionFailed):
+		log.Printf("[runner] provision error: %v", err)
+		writeRunnerErr(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, ErrExecFailed):
+		log.Printf("[runner] exec error: %v", err)
+		writeRunnerErr(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		log.Printf("[runner] backend error: %v", err)
 		writeRunnerErr(w, http.StatusInternalServerError, fmt.Sprintf("runner error: %v", err))

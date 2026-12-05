@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -39,6 +40,10 @@ type DockerConfig struct {
 	// upstream, per-request DNS overhead can exceed the egress proxy's
 	// resolve budget; explicit servers keep it low.
 	TaskDNS []string
+	// NeverCIDRs are extra prefixes no task scope may open (ARTEX_NEVER_CIDRS on
+	// the runner). They are passed to every egress proxy together with the
+	// discovered ARTEX networks (see neverCIDRs).
+	NeverCIDRs []string
 }
 
 type taskContainers struct {
@@ -141,6 +146,33 @@ func (b *DockerBackend) dockerDo(ctx context.Context, method, path string, body 
 	return resp, nil
 }
 
+// MissingImages reports the worker and proxy images Docker does not have. An
+// image that cannot be inspected for another reason is not reported: Ping and
+// container creation surface daemon errors on their own.
+func (b *DockerBackend) MissingImages(ctx context.Context) []string {
+	var missing []string
+	for _, img := range []string{b.cfg.WorkerImage, b.cfg.ProxyImage} {
+		if img == "" {
+			continue
+		}
+		// Docker's API takes the reference with its slashes unescaped
+		// (registry/namespace/name:tag), as the docker CLI sends it.
+		if !imageRefPathSafe(img) {
+			continue
+		}
+		resp, err := b.dockerDo(ctx, http.MethodGet, "/images/"+img+"/json", nil)
+		if err != nil {
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			missing = append(missing, img)
+		}
+	}
+	return missing
+}
+
 // Ping verifies the Docker daemon is reachable.
 func (b *DockerBackend) Ping(ctx context.Context) error {
 	resp, err := b.dockerDo(ctx, http.MethodGet, "/_ping", nil)
@@ -207,6 +239,115 @@ func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 		}
 	}
 	return len(b.tasks), nil
+}
+
+// composeProjectLabel is the label Docker Compose puts on its containers and networks.
+const composeProjectLabel = "com.docker.compose.project"
+
+// neverCIDRs lists the prefixes a task proxy must refuse whatever its scope, so
+// a broad private scope (10.0.0.0/8, 172.16.0.0/12) cannot reach ARTEX itself:
+//   - cfg.NeverCIDRs (ARTEX_NEVER_CIDRS);
+//   - the subnets of the shared egress network (other tasks' proxies), of every
+//     network the runner container is attached to and of every network in the
+//     runner's Compose project (panel, PostgreSQL, runner);
+//   - the gateway of every bridge network: each is an address of the Docker
+//     host, so it reaches host services from inside any container.
+//
+// Discovery is best effort: when the runner is not in a container, or Docker
+// does not answer, only what could be read is added (the proxy's own
+// DefaultReservedCIDRs still apply).
+func (b *DockerBackend) neverCIDRs(ctx context.Context) []string {
+	seen := map[netip.Prefix]bool{}
+	var out []string
+	add := func(raw string) {
+		pfx, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil {
+			addr, aerr := netip.ParseAddr(strings.TrimSpace(raw))
+			if aerr != nil {
+				return
+			}
+			addr = addr.Unmap()
+			pfx = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		pfx = pfx.Masked()
+		if pfx.Bits() == 0 || seen[pfx] {
+			return
+		}
+		seen[pfx] = true
+		out = append(out, pfx.String())
+	}
+	for _, c := range b.cfg.NeverCIDRs {
+		add(c)
+	}
+
+	// The runner's own container: its networks and Compose project.
+	selfNets := map[string]bool{}
+	project := ""
+	if host, err := os.Hostname(); err == nil && host != "" {
+		if resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(host)+"/json", nil); err == nil {
+			if resp.StatusCode == http.StatusOK {
+				var self struct {
+					Config struct {
+						Labels map[string]string `json:"Labels"`
+					} `json:"Config"`
+					NetworkSettings struct {
+						Networks map[string]json.RawMessage `json:"Networks"`
+					} `json:"NetworkSettings"`
+				}
+				if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&self) == nil {
+					project = self.Config.Labels[composeProjectLabel]
+					for name := range self.NetworkSettings.Networks {
+						selfNets[name] = true
+					}
+				}
+			}
+			resp.Body.Close()
+		}
+	}
+
+	resp, err := b.dockerDo(ctx, http.MethodGet, "/networks", nil)
+	if err != nil {
+		log.Printf("[runner] never-list: list networks: %v", err)
+		return out
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return out
+	}
+	var nets []struct {
+		Name   string            `json:"Name"`
+		Driver string            `json:"Driver"`
+		Labels map[string]string `json:"Labels"`
+		IPAM   struct {
+			Config []struct {
+				Subnet  string `json:"Subnet"`
+				Gateway string `json:"Gateway"`
+			} `json:"Config"`
+		} `json:"IPAM"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&nets); err != nil {
+		log.Printf("[runner] never-list: decode networks: %v", err)
+		return out
+	}
+	for _, n := range nets {
+		own := n.Name == b.cfg.EgressNet || selfNets[n.Name] ||
+			(project != "" && n.Labels[composeProjectLabel] == project)
+		for _, c := range n.IPAM.Config {
+			if own {
+				add(c.Subnet)
+			}
+			if n.Driver != "bridge" {
+				continue
+			}
+			if c.Gateway != "" {
+				add(c.Gateway)
+			} else if pfx, err := netip.ParsePrefix(c.Subnet); err == nil {
+				// Docker gives a bridge without an explicit gateway the first host address.
+				add(pfx.Masked().Addr().Next().String())
+			}
+		}
+	}
+	return out
 }
 
 func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal bool, taskID string) error {
@@ -340,6 +481,9 @@ func (b *DockerBackend) createContainer(ctx context.Context, name string, spec m
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode == http.StatusNotFound && strings.Contains(strings.ToLower(string(raw)), "no such image") {
+			return "", fmt.Errorf("create container %s: image %q is missing (build it with `%s`): %s", name, imageOf(spec), BuildImagesHint, strings.TrimSpace(string(raw)))
+		}
 		return "", fmt.Errorf("create container %s: HTTP %d: %s", name, resp.StatusCode, string(raw))
 	}
 	var out struct {
@@ -521,6 +665,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
 				fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
 				"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
+				"ARTEX_NEVER_CIDRS=" + strings.Join(b.neverCIDRs(ctx), ","),
 			},
 			"Labels": map[string]string{
 				LabelTask:      taskID,
@@ -645,7 +790,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 	start := time.Now()
 	tc, err := b.ensureTask(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs)
 	if err != nil {
-		return ExecResponse{}, err
+		return ExecResponse{}, ProvisionErr(err)
 	}
 	tc.cleanupMu.Lock()
 	workerID := tc.workerID
@@ -686,13 +831,20 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 	defer createResp.Body.Close()
 	if createResp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(createResp.Body, 4096))
-		return ExecResponse{}, fmt.Errorf("create exec: HTTP %d: %s", createResp.StatusCode, string(raw))
+		createErr := fmt.Errorf("create exec: HTTP %d: %s", createResp.StatusCode, string(raw))
+		if createResp.StatusCode == http.StatusNotFound || createResp.StatusCode == http.StatusConflict {
+			// The worker is gone or not running: nothing of it is left to keep.
+			// Drop it so the next command provisions a fresh one (a failure
+			// there is ErrProvisionFailed and pauses the task).
+			createErr = errors.Join(createErr, b.removeExecWorker(ctx, tc, workerID))
+		}
+		return ExecResponse{}, ExecErr(createErr)
 	}
 	var created struct {
 		ID string `json:"Id"`
 	}
 	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
-		return ExecResponse{}, err
+		return ExecResponse{}, ExecErr(fmt.Errorf("decode exec create: %w", err))
 	}
 
 	// Give the HTTP start stream a small buffer over timeout_ms (5s SIGKILL grace + 5s slack).
@@ -705,23 +857,30 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		"Tty":    false,
 	})
 	if err != nil {
-		return ExecResponse{}, errors.Join(err, b.removeExecWorker(ctx, tc, workerID))
+		return ExecResponse{}, ExecErr(errors.Join(err, b.removeExecWorker(ctx, tc, workerID)))
 	}
 	defer startResp.Body.Close()
 	if startResp.StatusCode >= 300 {
-		return ExecResponse{}, errors.Join(fmt.Errorf("start exec: HTTP %d", startResp.StatusCode), b.removeExecWorker(ctx, tc, workerID))
+		return ExecResponse{}, ExecErr(errors.Join(fmt.Errorf("start exec: HTTP %d", startResp.StatusCode), b.removeExecWorker(ctx, tc, workerID)))
 	}
 
 	stdout, stderr, truncated, streamErr := demuxDockerStream(startResp.Body, MaxOutputBytes)
 	if err := errors.Join(streamErr, execCtx.Err()); err != nil {
-		return ExecResponse{}, errors.Join(err, b.removeExecWorker(ctx, tc, workerID))
+		// execCtx is this exec's own deadline: when only it expired (the caller's
+		// ctx is still live) the command overran, which is an exec failure, not
+		// an unavailable runner. Name it so ExecErr does not keep it as a bare
+		// deadline.
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("exec overran its deadline (%v)", streamErr)
+		}
+		return ExecResponse{}, ExecErr(errors.Join(err, b.removeExecWorker(ctx, tc, workerID)))
 	}
 
 	ic, cancelInspect := cleanupContext(ctx)
 	defer cancelInspect()
 	inspectResp, err := b.dockerDo(ic, http.MethodGet, "/exec/"+url.PathEscape(created.ID)+"/json", nil)
 	if err != nil {
-		return ExecResponse{}, errors.Join(err, b.removeExecWorker(ctx, tc, workerID))
+		return ExecResponse{}, ExecErr(errors.Join(err, b.removeExecWorker(ctx, tc, workerID)))
 	}
 	defer inspectResp.Body.Close()
 	var ins struct {
@@ -731,7 +890,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 	decodeErr := json.NewDecoder(inspectResp.Body).Decode(&ins)
 	completed := ins.ExitCode != nil && ins.Running != nil && !*ins.Running
 	if decodeErr != nil || inspectResp.StatusCode != http.StatusOK || !completed {
-		return ExecResponse{}, errors.Join(fmt.Errorf("cannot prove exec completed (HTTP %d): %v", inspectResp.StatusCode, decodeErr), b.removeExecWorker(ctx, tc, workerID))
+		return ExecResponse{}, ExecErr(errors.Join(fmt.Errorf("cannot prove exec completed (HTTP %d): %v", inspectResp.StatusCode, decodeErr), b.removeExecWorker(ctx, tc, workerID)))
 	}
 
 	exitCode := *ins.ExitCode
@@ -744,7 +903,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		// Process-group timeout cannot kill setsid/double-fork descendants.
 		// Destroy the captured container, including its PID namespace and cgroup.
 		if err := b.removeExecWorker(ctx, tc, workerID); err != nil {
-			return ExecResponse{}, err
+			return ExecResponse{}, ExecErr(err)
 		}
 	}
 	return ExecResponse{
@@ -985,4 +1144,27 @@ func demuxDockerStream(r io.Reader, maxBytes int) (stdout, stderr string, trunca
 		}
 	}
 	return outBuf.String(), errBuf.String(), truncated, nil
+}
+
+// imageOf returns the image a container create spec names, for error messages.
+func imageOf(spec map[string]any) string {
+	img, _ := spec["Image"].(string)
+	return img
+}
+
+// imageRefPathSafe reports whether an image reference only uses characters a
+// Docker reference allows, all of which are safe in a URL path.
+func imageRefPathSafe(ref string) bool {
+	if ref == "" || strings.Contains(ref, "..") {
+		return false
+	}
+	for _, c := range ref {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.ContainsRune("._-/:@", c):
+		default:
+			return false
+		}
+	}
+	return true
 }

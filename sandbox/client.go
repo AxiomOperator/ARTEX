@@ -85,7 +85,15 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody, out a
 			return fmt.Errorf("%w: %s", ErrNotFound, msg)
 		case http.StatusConflict:
 			return fmt.Errorf("%w: %s", ErrDockerUnavailable, msg)
+		case http.StatusServiceUnavailable:
+			// The runner's own 503, or a reverse proxy in front of a runner that is
+			// down: either way no command of the task can run.
+			return fmt.Errorf("%w: %s", ErrProvisionFailed, msg)
+		case http.StatusUnprocessableEntity:
+			return fmt.Errorf("%w: %s", ErrExecFailed, msg)
 		default:
+			// An unclassified runner error stays unavailable (the task pauses):
+			// failing closed is the safe default for a failure nobody named.
 			return fmt.Errorf("%w: HTTP %d: %s", ErrRunnerUnavailable, resp.StatusCode, msg)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/llmrec"
@@ -632,6 +633,8 @@ func (s *Server) revokeTargetPin(w http.ResponseWriter, r *http.Request, scope d
 		writeErr(w, 404, "pin not found")
 		return
 	}
+	// A cached GET never dials, so it would skip the pin check it was fetched under.
+	egress.Current().DropCache()
 	writeJSON(w, 200, pin)
 }
 

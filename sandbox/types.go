@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -62,6 +63,20 @@ var (
 	ErrBadRequest        = errors.New("sandbox runner invalid request")
 	ErrNotFound          = errors.New("sandbox task not found")
 	ErrDockerUnavailable = errors.New("sandbox runner cannot reach docker")
+	// ErrProvisionFailed means the runner is up but cannot set up this task's
+	// sandbox (network, egress proxy or worker cannot be created or started,
+	// image missing, pod never ready). No command of the task can run until an
+	// operator fixes it, so it counts as unavailable and pauses the task
+	// (runner HTTP 503).
+	ErrProvisionFailed = errors.New("sandbox runner cannot provision the task sandbox")
+	// ErrExecFailed means one command could not be run, or its completion could
+	// not be proven, in a sandbox that was provisioned (exec create/start
+	// refused, the output stream broke, the exec overran its own deadline). The
+	// agent gets a tool error and the task keeps running: it is deliberately not
+	// unavailable, so one bad command does not pause the whole task (runner HTTP
+	// 422). The runner removes a worker it cannot trust, and the next command
+	// provisions a fresh one; if that fails, ErrProvisionFailed pauses.
+	ErrExecFailed = errors.New("sandbox command execution failed")
 	// ErrMissingSandboxContext marks a call that never reached the runner: the
 	// context carries no task sandbox run info (e.g. a standalone chat agent,
 	// #805). It is deliberately not runner-unavailable: the runner may be
@@ -109,7 +124,16 @@ type HealthResponse struct {
 	Docker  bool   `json:"docker"`
 	Workers int    `json:"workers"`
 	Version string `json:"version"`
+	// MissingImages lists the worker and egress-proxy images the backend cannot
+	// find. A task cannot start while it is non-empty: the runner would fail to
+	// create the task's containers on the first command.
+	MissingImages []string `json:"missing_images,omitempty"`
 }
+
+// BuildImagesHint is the command that builds the sandbox images a Compose
+// install needs besides the panel and the runner (they sit in the build-only
+// profile, which `docker compose up --build` skips).
+const BuildImagesHint = "docker compose --profile build-only build artex-worker artex-egress-proxy"
 
 // PanelConfig holds panel-side sandbox configuration parsed from env.
 type PanelConfig struct {
@@ -148,7 +172,35 @@ func PanelConfigFromEnv() (PanelConfig, error) {
 	}, nil
 }
 
-// IsUnavailable reports whether err indicates the sandbox runner or Docker cannot be reached.
+// keepsOwnClass reports whether err already carries a class the runner maps to
+// its own status, or is a cancellation (the caller went away: no status is read).
+func keepsOwnClass(err error) bool {
+	return errors.Is(err, ErrBadRequest) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrDockerUnavailable) ||
+		errors.Is(err, ErrProvisionFailed) || errors.Is(err, ErrExecFailed) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// ProvisionErr marks a backend failure to set up a task's sandbox as
+// ErrProvisionFailed, unless it already has a class of its own.
+func ProvisionErr(err error) error {
+	if err == nil || keepsOwnClass(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrProvisionFailed, err)
+}
+
+// ExecErr marks a backend failure of one command as ErrExecFailed, unless it
+// already has a class of its own (Docker unreachable stays unavailable).
+func ExecErr(err error) error {
+	if err == nil || keepsOwnClass(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrExecFailed, err)
+}
+
+// IsUnavailable reports whether err means the task's sandbox cannot work: the
+// runner or Docker cannot be reached, or the runner cannot provision the task's
+// sandbox. ErrExecFailed (one command failed in a working sandbox) is not.
 func IsUnavailable(err error) bool {
-	return errors.Is(err, ErrRunnerUnavailable) || errors.Is(err, ErrDockerUnavailable)
+	return errors.Is(err, ErrRunnerUnavailable) || errors.Is(err, ErrDockerUnavailable) || errors.Is(err, ErrProvisionFailed)
 }

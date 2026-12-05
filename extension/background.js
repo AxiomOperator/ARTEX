@@ -1,3 +1,5 @@
+importScripts("serverurl.js");
+
 // ARTEX Traffic Capture — background service worker.
 //
 // Captures the network activity of one tab through the chrome.debugger API
@@ -51,6 +53,8 @@ async function start() {
   if (!serverUrl || !token) {
     return { ok: false, error: "Set the ARTEX URL and token first." };
   }
+  const urlErr = artexServerUrlError(serverUrl);
+  if (urlErr) return { ok: false, error: urlErr };
   const tabId = await getActiveTabId();
   if (tabId == null) return { ok: false, error: "No active tab." };
   try {
@@ -142,6 +146,14 @@ async function flush() {
   const { serverUrl, token } = await getConfig();
   if (!serverUrl || !token) {
     session.lastError = "missing server URL or token";
+    await saveState();
+    return;
+  }
+  // Re-checked here too: a URL saved by an older version of the extension is
+  // never sent the token over plain http.
+  const urlErr = artexServerUrlError(serverUrl);
+  if (urlErr) {
+    session.lastError = urlErr;
     await saveState();
     return;
   }

@@ -215,3 +215,17 @@ func TestEmailDialGuardAllowsLoopbackWhenOptedIn(t *testing.T) {
 		t.Fatal("no EHLO seen — the session was never really established")
 	}
 }
+
+// The local opt-out is for a relay on this host: it must not also open the
+// cloud metadata services or NAT64 routes to them.
+func TestDialGuardKeepsMetadataBlockedWhenOptedIn(t *testing.T) {
+	t.Setenv(AllowLocalTargetsEnv, "1")
+	for _, addr := range []string{"169.254.169.254:80", "100.100.100.200:80", "168.63.129.16:80", "[fd00:ec2::254]:80", "[64:ff9b::a9fe:a9fe]:80", "[64:ff9b:1::1]:80"} {
+		if err := blockInternalDial("tcp", addr, nil); err == nil {
+			t.Errorf("%s should stay refused with %s=1", addr, AllowLocalTargetsEnv)
+		}
+	}
+	if err := blockInternalDial("tcp", "127.0.0.1:25", nil); err != nil {
+		t.Errorf("loopback relay should be allowed when opted in: %v", err)
+	}
+}

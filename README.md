@@ -52,6 +52,7 @@ justify it, and every autonomous action passes through scope rules, approval gat
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
 cp .env.example .env            # set POSTGRES_PASSWORD, ARTEX_RUNNER_TOKEN (and optionally an LLM key)
+docker compose --profile build-only build artex-worker artex-egress-proxy   # per-task sandbox images
 docker compose up -d --build    # builds from this checkout, starts PostgreSQL
 ```
 
@@ -61,6 +62,10 @@ printed at startup:
 ```bash
 docker compose logs artex | grep "Setup token"
 ```
+
+> The first line matters: the worker and egress-proxy images sit in the `build-only` profile, which
+> `up --build` skips, and without them every task pauses on its first command with
+> `No such image: artex-egress-proxy:local` (`install.sh` and `update.sh` build them for you).
 
 > **On Docker Desktop for Windows or macOS**, add the Desktop overlay so agent isolation holds:
 > `docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build`. Without it the
@@ -235,7 +240,10 @@ worker remains confined to the intent it claimed.
   <summary>Using the traffic capture extension</summary>
 
   - Load the unpacked extension from `extension/` (Chrome/Edge: Developer Mode → Load unpacked);
-  - In the popup, set your ARTEX URL and token, then press **Start capture** on the tab you are
+  - On the ARTEX **Traffic** page, press **Extension token** and create a token. It can only upload
+    captured traffic (`POST /api/traffic/ingest`), expires after 90 days, and is revoked by a password
+    change or **Revoke all extension tokens**; do not paste your login session into the extension;
+  - In the popup, set your ARTEX URL and that token, then press **Start capture** on the tab you are
     browsing;
   - Use the site normally; text requests/responses are batched to `POST /api/traffic/ingest`
     (authenticated). Binary bodies (images, fonts) are skipped, bodies are truncated at 256 KiB,
@@ -381,7 +389,8 @@ Build from a checkout with Docker Compose:
 ```bash
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
+cp .env.example .env            # set POSTGRES_PASSWORD and ARTEX_RUNNER_TOKEN (openssl rand -hex 32), optionally ANTHROPIC_API_KEY
+docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose up -d --build
 # → http://localhost:8787
 ```
@@ -497,6 +506,7 @@ docker compose -f docker-compose.yml -f docker-compose.desktop.yml cp ./data/. a
 Then start the stack:
 
 ```bash
+docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build
 # or, from the prebuilt image (use -f docker-compose.ghcr.yml in the migration commands above too):
 docker compose -f docker-compose.ghcr.yml -f docker-compose.desktop.yml up -d

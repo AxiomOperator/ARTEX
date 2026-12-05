@@ -557,31 +557,42 @@ func NewEngine(m *Manager) *Engine {
 		runtimes: map[string]*taskRuntime{}}
 }
 
-// registerWork records the cancel for the work currently running intentID.
-func (e *Engine) registerWork(intentID int64, cancel context.CancelCauseFunc) {
+// registerWork records the cancel for the work currently running intentID and
+// returns its handle. The caller passes the handle back to detachWork so a stale
+// run (one whose claim was taken over by a newer run in this process) cannot
+// remove, cancel or complete the newer run's entry.
+func (e *Engine) registerWork(intentID int64, cancel context.CancelCauseFunc) *workExecution {
+	run := &workExecution{cancel: cancel, done: make(chan error, 1)}
 	e.workMu.Lock()
-	e.work[intentID] = &workExecution{cancel: cancel, done: make(chan error, 1)}
+	e.work[intentID] = run
 	e.workMu.Unlock()
+	return run
 }
 
 // detachWork removes the live control handle once Execute has returned. complete
 // must be called after the final intent state write so a waiting cancel handler can
 // safely delete the worker's blackboard output without racing a late write.
-func (e *Engine) detachWork(intentID int64) (action string, complete func(error)) {
+//
+// Only run's own entry is removed: if a newer run has since registered for the
+// same intent, its entry and queued steering stay in place. run itself is always
+// cancelled (releasing its resources) and its own done channel completed.
+func (e *Engine) detachWork(intentID int64, run *workExecution) (action string, complete func(error)) {
+	if run == nil {
+		return "", func(error) {}
+	}
+	// Lock order: workMu before steerMu (SteerWork uses the same order), so a
+	// steering message is either queued for a run that is still registered or
+	// rejected, never queued after that run's entry is gone.
 	e.workMu.Lock()
-	run := e.work[intentID]
-	if run != nil {
+	action = run.action
+	if e.work[intentID] == run {
 		delete(e.work, intentID)
-		action = run.action
-		run.cancel(agent.AbortWorkFinished) // release resources (no-op if already cancelled)
+		e.steerMu.Lock()
+		delete(e.steerBox, intentID) // drop any undelivered steering for a finished work
+		e.steerMu.Unlock()
 	}
 	e.workMu.Unlock()
-	e.steerMu.Lock()
-	delete(e.steerBox, intentID) // drop any undelivered steering for a finished work
-	e.steerMu.Unlock()
-	if run == nil {
-		return action, func(error) {}
-	}
+	run.cancel(agent.AbortWorkFinished) // release resources (no-op if already cancelled)
 	return action, func(err error) { run.done <- err }
 }
 
@@ -656,10 +667,11 @@ func (e *Engine) SteerWork(intentID int64, msg string) error {
 	if strings.TrimSpace(msg) == "" {
 		return fmt.Errorf("steering message must not be empty")
 	}
+	// Hold workMu across the append (lock order workMu → steerMu, as in
+	// detachWork) so the work cannot detach between the check and the queueing.
 	e.workMu.Lock()
-	running := e.work[intentID] != nil
-	e.workMu.Unlock()
-	if !running {
+	defer e.workMu.Unlock()
+	if e.work[intentID] == nil {
 		return fmt.Errorf("intent %d currently has no running work (it may have finished or was never claimed)", intentID)
 	}
 	e.steerMu.Lock()
@@ -1440,7 +1452,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 		return true
 	}
-	e.registerWork(intent.ID, workCancel)
+	work := e.registerWork(intent.ID, workCancel)
 	stopHeartbeat := startClaimHeartbeat(t.Store, db.IntentClaimHeartbeatInterval, name, intent.ID, token, workCancel)
 	// wrap the guard hooks so steer_work can inject a mid-run course-correction
 	// for THIS intent (drained before the worker's next tool call).
@@ -1525,7 +1537,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// work would be wrongly marked stopped.
 	workCause := context.Cause(workCtx)
 	killed := workCtx.Err() != nil && ectx.Err() == nil
-	action, completeWork := e.detachWork(intent.ID)
+	action, completeWork := e.detachWork(intent.ID, work)
 	// A caller may stop waiting and release its in-memory reservation before the
 	// agent honors cancellation. The named context cause remains authoritative and
 	// still settles the stopped run into a recoverable state.

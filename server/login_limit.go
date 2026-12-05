@@ -208,3 +208,34 @@ func ParseTrustedProxies(s string) ([]netip.Prefix, error) {
 func WithTrustedProxies(p []netip.Prefix) Option {
 	return func(s *Server) { s.trustedProxies = p }
 }
+
+// limiterKey is the bucket a client address is counted in. IPv4 stays per
+// address. IPv6 is grouped by /64: a single host or subscriber usually holds a
+// whole /64, so keying by the full address would let it rotate through 2^64
+// addresses and never hit the limit.
+func limiterKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+// authBodyMaxBytes caps the JSON body of the unauthenticated and password
+// endpoints (login, init, change-password). They carry a username and one or
+// two passwords; the global 32 MiB decode cap would let an anonymous client
+// make the server buffer and parse far more than that per attempt.
+const authBodyMaxBytes = 4 << 10
+
+// limitAuthBody installs the small auth body cap. It sits inside the global
+// limit, so the smaller one wins and decode still answers an oversize body as
+// a decode error.
+func limitAuthBody(w http.ResponseWriter, r *http.Request) {
+	if r.Body != nil && r.Body != http.NoBody {
+		r.Body = http.MaxBytesReader(w, r.Body, authBodyMaxBytes)
+	}
+}

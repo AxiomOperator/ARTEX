@@ -32,6 +32,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/traffic/rewrite"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
@@ -590,8 +591,13 @@ func (t *Traffic) CACertPath() string {
 	return filepath.Join(t.dir, "_ca", "mitmproxy-ca-cert.pem")
 }
 
-// Start runs the proxy (blocking); run in a goroutine.
-func (t *Traffic) Start() error { return t.proxy.Start() }
+// Start runs the proxy (blocking); run in a goroutine. It registers the
+// proxy's address first, so the panel's sandbox dialers know which proxy honours
+// egress pins (egress.IsRecordingProxyAddr, pin.go).
+func (t *Traffic) Start() error {
+	egress.SetRecordingProxyAddr(t.ProxyAddr())
+	return t.proxy.Start()
+}
 
 // Close waits for background tree reclamation to finish before closing the
 // index, so shutdown never leaves a goroutine unlinking files out from under a
@@ -642,6 +648,7 @@ type sink struct {
 	mproxy.BaseAddon
 	t       *Traffic
 	paced   sync.Map // ClientConn.Id of a marked connection -> struct{}
+	pins    sync.Map // ClientConn.Id of a connection that presented an egress pin -> pinState (pin.go)
 	streams sync.Map // *mproxy.Flow of a live WebSocket/SSE stream -> *streamState (stream.go)
 	bypass  sync.Map // flowKey of a replay flow bypassing rewrite rules -> struct{}
 }

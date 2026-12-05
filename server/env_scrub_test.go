@@ -121,3 +121,19 @@ func TestSecretEnvCoversCredentialURLs(t *testing.T) {
 		t.Fatalf("a child process still sees the proxy or endpoint credentials:\n%s", out)
 	}
 }
+
+// The runner token (a full scope bypass for whoever holds it) and the Ghidra key
+// are read at startup and must not reach agent processes afterwards.
+func TestScrubSecretEnvCoversRunnerTokenAndGhidraKey(t *testing.T) {
+	for _, k := range secretEnv {
+		t.Setenv(k, os.Getenv(k))
+	}
+	t.Setenv("ARTEX_RUNNER_TOKEN", "synthetic-runner-token")
+	t.Setenv("ARTEX_GHIDRA_API_KEY", "synthetic-ghidra-key")
+	ScrubSecretEnv()
+	for _, k := range []string{"ARTEX_RUNNER_TOKEN", "ARTEX_GHIDRA_API_KEY"} {
+		if _, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s survived ScrubSecretEnv", k)
+		}
+	}
+}

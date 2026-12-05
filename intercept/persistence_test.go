@@ -16,9 +16,9 @@ func builtinAsk(enabled bool) db.InterceptRule {
 	}
 }
 
-func TestPersistenceToolsAreSixNamedTools(t *testing.T) {
-	if len(PersistenceTools) != 6 {
-		t.Fatalf("got %d persistence tools, want 6", len(PersistenceTools))
+func TestPersistenceToolsAreSevenNamedTools(t *testing.T) {
+	if len(PersistenceTools) != 7 {
+		t.Fatalf("got %d persistence tools, want 7", len(PersistenceTools))
 	}
 	for _, name := range PersistenceTools {
 		if !IsPersistenceTool(name) {
@@ -84,5 +84,21 @@ func TestUserDenyWinsOverApproval(t *testing.T) {
 	dec, ok := ic.MatchPersistence("create_custom_tool", nil)
 	if !ok || dec.Action != "deny" {
 		t.Fatalf("got %+v ok=%v, want deny", dec, ok)
+	}
+}
+
+// delete_assets_by_host is answered by its built-in ask rule, and a user allow
+// rule cannot skip it.
+func TestDeleteAssetsByHostNeedsApproval(t *testing.T) {
+	ic := New(nil)
+	ic.SetRulesForTest([]db.InterceptRule{
+		{ID: 2, Name: "user allow all", Enabled: true, Priority: 500,
+			MatchTarget: "tool_name", MatchType: "regex", Pattern: `.*`, Action: "allow"},
+		{ID: 4, Name: db.DestructiveAssetDeleteRuleName, Enabled: true, Priority: 95,
+			MatchTarget: "tool_name", MatchType: "regex", Pattern: `^delete_assets_by_host$`, Action: "ask"},
+	})
+	dec, ok := ic.MatchPersistence("delete_assets_by_host", []byte(`{"host":"example.com"}`))
+	if !ok || dec.Action != "ask" || dec.RuleName != db.DestructiveAssetDeleteRuleName {
+		t.Fatalf("got %+v ok=%v, want the built-in ask", dec, ok)
 	}
 }

@@ -346,3 +346,16 @@ func TestSandboxCustomScriptToolAvoidsArgvE2BIG(t *testing.T) {
 		t.Fatalf("expected temp script/params files cleaned up, found %d leftover entries", len(entries))
 	}
 }
+
+func TestSandboxRequiredRefusesTaskStartWhenImagesMissing(t *testing.T) {
+	stub := &stubSandboxClient{health: sandbox.HealthResponse{OK: true, Docker: true, MissingImages: []string{"artex-egress-proxy:local"}}}
+	s := &Server{sandboxMode: sandbox.ModeRequired, sandboxClient: stub}
+	err := s.checkSandboxReady(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "artex-egress-proxy:local") || !strings.Contains(err.Error(), sandbox.BuildImagesHint) {
+		t.Fatalf("checkSandboxReady = %v, want a refusal naming the image and the build command", err)
+	}
+	stub.health.MissingImages = nil
+	if err := s.checkSandboxReady(context.Background()); err != nil {
+		t.Fatalf("checkSandboxReady with all images present = %v", err)
+	}
+}

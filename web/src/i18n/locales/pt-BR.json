@@ -2810,5 +2810,18 @@
   "Allow rules do not apply to this gate: they set asset scope and the sandbox egress list. The gate asks for every target until an approval pins it.": "Regras de permissão não se aplicam a este portão: elas definem o escopo de ativos e a lista de saída do sandbox. O portão pede cada destino até que uma aprovação o fixe.",
   "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "O portão está desligado e esta tarefa tem regras de bloqueio: elas serão armazenadas mas nunca avaliadas para destinos de rede.",
   "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.": "A aprovação de alvos está desativada em {count} tarefas não concluídas ({optOut} desativações explícitas). Outros controles de rede se aplicam separadamente.",
-  "Target-gate status is unavailable. Check task settings before proceeding.": "O status da aprovação de alvos está indisponível. Verifique as configurações das tarefas antes de continuar."
+  "Target-gate status is unavailable. Check task settings before proceeding.": "O status da aprovação de alvos está indisponível. Verifique as configurações das tarefas antes de continuar.",
+  "Could not create the token: {error}": "Não foi possível criar o token: {error}",
+  "All extension tokens revoked": "Todos os tokens de extensão foram revogados",
+  "Could not revoke the tokens: {error}": "Não foi possível revogar os tokens: {error}",
+  "Token copied": "Token copiado",
+  "Copy failed": "Falha ao copiar",
+  "Extension token": "Token da extensão",
+  "Browser extension token": "Token da extensão do navegador",
+  "Paste this token into the traffic capture extension. It can only upload captured traffic, expires after 90 days, and stops working when you change the password or revoke extension tokens.": "Cole este token na extensão de captura de tráfego. Ele só pode enviar tráfego capturado, expira após 90 dias e deixa de funcionar quando você altera a senha ou revoga os tokens de extensão.",
+  "Expires {date}. It is shown only once.": "Expira em {date}. Ele é exibido apenas uma vez.",
+  "Revoke all extension tokens": "Revogar todos os tokens de extensão",
+  "Create another": "Criar outro",
+  "Create token": "Criar token",
+  "Extension tokens are not available in mock mode": "Tokens de extensão não estão disponíveis no modo simulado"
 }

@@ -12,6 +12,7 @@
     #stop { background: #eee; border: 1px solid #ccc; border-radius: 4px; }
     #status { margin-top: 10px; line-height: 1.5; color: #333; }
     #error { color: #b91c1c; white-space: pre-wrap; }
+    #warn { color: #b45309; margin-top: 8px; }
     .muted { color: #777; font-size: 11px; margin-top: 10px; line-height: 1.4; }
   </style>
 </head>
@@ -19,9 +20,9 @@
   <h1>ARTEX Traffic Capture</h1>
 
   <label for="serverUrl">ARTEX URL</label>
-  <input id="serverUrl" placeholder="http://localhost:8787" />
-  <label for="token">Token</label>
-  <input id="token" type="password" placeholder="ARTEX JWT (localStorage artex_token)" />
+  <input id="serverUrl" placeholder="https://artex.example.com or http://localhost:8787" />
+  <label for="token">Extension token</label>
+  <input id="token" type="password" placeholder="ARTEX → Traffic → Extension token" />
 
   <button id="save">Save settings</button>
   <button id="start">Start capture</button>
@@ -30,14 +31,17 @@
 
   <div id="status"></div>
   <div id="error"></div>
+  <div id="warn"></div>
 
   <p class="muted">
     Start on the tab you are browsing, log in and use the app normally;
     captured text requests/responses land in your local ARTEX traffic store
     (Traffic page) as evidence. Stop when done. Binary bodies (images, fonts)
-    are skipped.
+    are skipped. Create the token on the ARTEX Traffic page (Extension token):
+    it can only upload traffic, unlike your login session.
   </p>
 
+  <script src="serverurl.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

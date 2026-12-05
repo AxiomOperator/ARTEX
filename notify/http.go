@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Autumn-27/artex/netguard"
 )
 
 // allowLocalTargets decides whether delivering messages to loopback / link-local
@@ -46,27 +48,20 @@ func allowLocalTargets() bool {
 }
 
 // isBlockedDialIP reports whether the target IP belongs to the ranges "not
-// allowed for delivery by default".
+// allowed for delivery by default": loopback, link-local (including the cloud
+// metadata 169.254.169.254), unspecified, multicast, the cloud metadata
+// addresses outside link-local (Alibaba, Azure WireServer, AWS IPv6 IMDS) and
+// NAT64 forms of any of them. It is the netguard policy shared with mcphttp.
 //
-// Only loopback, link-local (including the cloud metadata 169.254.169.254),
-// unspecified, and multicast are rejected. RFC1918 private networks are **not**
-// rejected: self-hosted Mattermost / SMTP relays on an intranet are very common
-// legitimate uses, and blocking them too would make the feature flat-out
-// unusable in real environments. This trade-off is deliberate — the protection
-// must stop the truly sensitive targets without killing normal deployments along
-// the way.
-func isBlockedDialIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	// IPv4-mapped IPv6 (::ffff:127.0.0.1) must be converted back to IPv4 before
-	// the check, otherwise it bypasses it.
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
-	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
-}
+// RFC1918 private networks are **not** rejected: self-hosted Mattermost / SMTP
+// relays on an intranet are very common legitimate uses, and blocking them too
+// would make the feature flat-out unusable in real environments.
+func isBlockedDialIP(ip net.IP) bool { return netguard.IsBlockedDialIP(ip) }
+
+// dialAllowed applies the guard to one target IP. ARTEX_NOTIFY_ALLOW_LOCAL
+// exempts loopback only (the local SMTP relay case); metadata and link-local
+// addresses stay refused even with it set.
+func dialAllowed(ip net.IP) bool { return netguard.DialAllowed(ip, allowLocalTargets()) }
 
 // blockInternalDial is the Control hook of the http.Transport dialer, checking
 // the target address **when the connection is established**.
@@ -78,9 +73,6 @@ func isBlockedDialIP(ip net.IP) bool {
 // (cross-host redirects are already refused, but a same-host redirect can still
 // point the path elsewhere).
 func blockInternalDial(_, address string, _ syscall.RawConn) error {
-	if allowLocalTargets() {
-		return nil
-	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -89,8 +81,8 @@ func blockInternalDial(_, address string, _ syscall.RawConn) error {
 	if ip == nil {
 		return fmt.Errorf("cannot parse target address %q", host)
 	}
-	if isBlockedDialIP(ip) {
-		return fmt.Errorf("refusing to deliver to loopback/link-local address %s (if you really need to deliver to a local service, set %s=1)", ip, AllowLocalTargetsEnv)
+	if !dialAllowed(ip) {
+		return fmt.Errorf("refusing to deliver to loopback/link-local/metadata address %s (%s=1 allows loopback only)", ip, AllowLocalTargetsEnv)
 	}
 	return nil
 }

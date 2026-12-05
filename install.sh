@@ -54,13 +54,35 @@ normalize_env(){
   ok ".env converted from CRLF to LF"
 }
 
+# rand_token prints 32 random bytes as 64 hex characters: the runner refuses a
+# shorter ARTEX_RUNNER_TOKEN.
+rand_token(){ head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
 # ensure_runner_token fills ARTEX_RUNNER_TOKEN in .env once. The panel and the
 # runner authenticate the internal execution API with it; an empty value makes
 # the panel fail closed, so the token is generated with the rest of the setup.
+# Older installs generated a 24-character token, below the runner's 32-byte
+# minimum. With the bundled runner (both sides read this .env) it is replaced;
+# with an external runner it is only reported, because that runner holds its own
+# copy and would stop accepting the panel.
 ensure_runner_token(){
   [ -f .env ] || return 0
-  grep -q '^ARTEX_RUNNER_TOKEN=[^[:space:]]' .env && return 0
-  set_env ARTEX_RUNNER_TOKEN "$(rand)"
+  local cur url
+  cur="$(sed -n 's/^ARTEX_RUNNER_TOKEN=//p' .env | tail -n 1 | tr -d '[:space:]')"
+  if [ -n "$cur" ] && [ "${#cur}" -ge 32 ]; then
+    return 0
+  fi
+  if [ -n "$cur" ]; then
+    url="$(sed -n 's/^ARTEX_RUNNER_URL=//p' .env | tail -n 1 | tr -d '[:space:]')"
+    if [ -n "$url" ] && [ "$url" != "http://artex-runner:8789" ]; then
+      warn "ARTEX_RUNNER_TOKEN is shorter than 32 characters and the runner is external ($url): set the same new value (openssl rand -hex 32) on both sides"
+      return 0
+    fi
+    set_env ARTEX_RUNNER_TOKEN "$(rand_token)"
+    ok "ARTEX_RUNNER_TOKEN replaced with a 64-character token (the old one was too short)"
+    return 0
+  fi
+  set_env ARTEX_RUNNER_TOKEN "$(rand_token)"
   ok "ARTEX_RUNNER_TOKEN generated"
 }
 
@@ -127,6 +149,29 @@ ensure_docker(){
   esac
 }
 
+# run_get_docker downloads Docker's convenience script to a file instead of
+# piping it into sh: a truncated download cannot run half a script, and the
+# operator sees the source, size and SHA-256 and can read it before it runs as
+# root. ARTEX_INSTALL_YES=1 skips the question for unattended installs.
+run_get_docker(){
+  local url="https://get.docker.com" tmp sum
+  tmp="$(mktemp "${TMPDIR:-/tmp}/get-docker.XXXXXX.sh")" || die "mktemp failed"
+  if ! curl -fsSL --proto '=https' --tlsv1.2 "$url" -o "$tmp"; then
+    rm -f "$tmp"; die "could not download $url"
+  fi
+  sum="$( (sha256sum "$tmp" 2>/dev/null || shasum -a 256 "$tmp" 2>/dev/null) | awk '{print $1}')"
+  info "downloaded Docker's install script from $url"
+  info "  saved to: $tmp ($(wc -c < "$tmp" | tr -d ' ') bytes, sha256 ${sum:-unavailable})"
+  info "  review it with: less $tmp"
+  if [ "${ARTEX_INSTALL_YES:-}" != "1" ] && [ "$(ask 'Run this script as root now? (y/n)' y)" != y ]; then
+    rm -f "$tmp"; die "Docker install cancelled; install docker + the compose plugin yourself and retry"
+  fi
+  local rc=0
+  sh "$tmp" || rc=$?
+  rm -f "$tmp"
+  return "$rc"
+}
+
 # install_docker_linux uses get.docker.com only on the distros it supports. That
 # script keys its repo URL off /etc/os-release ID + codename, so on derivatives
 # such as Kali it writes a repo for a nonexistent release (debian kali-rolling)
@@ -139,7 +184,7 @@ install_docker_linux(){
   fi
   case "$id" in
     ubuntu|debian|raspbian|centos|fedora|rhel|sles)
-      curl -fsSL https://get.docker.com | sh
+      run_get_docker
       return ;;
   esac
   command -v apt-get >/dev/null 2>&1 \

@@ -2810,5 +2810,18 @@
   "Allow rules do not apply to this gate: they set asset scope and the sandbox egress list. The gate asks for every target until an approval pins it.": "Les règles d'autorisation ne s'appliquent pas à ce contrôle : elles définissent le scope des actifs et la liste de sortie de la sandbox. Le contrôle demande chaque cible jusqu'à ce qu'une approbation l'épingle.",
   "The gate is off and this task has block rules: they will be stored but never evaluated for network targets.": "Le contrôle est désactivé et cette tâche a des règles de blocage : elles seront stockées mais jamais évaluées pour les cibles réseau.",
   "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.": "Les approbations de cibles sont désactivées pour {count} tâches inachevées ({optOut} désactivations explicites). Les autres contrôles réseau s’appliquent séparément.",
-  "Target-gate status is unavailable. Check task settings before proceeding.": "L’état de l’approbation des cibles est indisponible. Vérifiez les paramètres des tâches avant de continuer."
+  "Target-gate status is unavailable. Check task settings before proceeding.": "L’état de l’approbation des cibles est indisponible. Vérifiez les paramètres des tâches avant de continuer.",
+  "Could not create the token: {error}": "Impossible de créer le jeton : {error}",
+  "All extension tokens revoked": "Tous les jetons d'extension ont été révoqués",
+  "Could not revoke the tokens: {error}": "Impossible de révoquer les jetons : {error}",
+  "Token copied": "Jeton copié",
+  "Copy failed": "Échec de la copie",
+  "Extension token": "Jeton d'extension",
+  "Browser extension token": "Jeton de l'extension de navigateur",
+  "Paste this token into the traffic capture extension. It can only upload captured traffic, expires after 90 days, and stops working when you change the password or revoke extension tokens.": "Collez ce jeton dans l'extension de capture de trafic. Il permet uniquement d'envoyer le trafic capturé, expire au bout de 90 jours et cesse de fonctionner si vous changez le mot de passe ou révoquez les jetons d'extension.",
+  "Expires {date}. It is shown only once.": "Expire le {date}. Il n'est affiché qu'une seule fois.",
+  "Revoke all extension tokens": "Révoquer tous les jetons d'extension",
+  "Create another": "En créer un autre",
+  "Create token": "Créer un jeton",
+  "Extension tokens are not available in mock mode": "Les jetons d'extension ne sont pas disponibles en mode simulé"
 }

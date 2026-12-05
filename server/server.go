@@ -82,6 +82,13 @@ type Server struct {
 	// the production keys. Tests set unique keys so a shared database is left alone.
 	authHashKey    string
 	authVersionKey string
+	// extGen caches auth.extension_token_gen (extension_token.go): the
+	// generation every browser-extension token must carry. extGenKey overrides
+	// the settings key in tests.
+	extGenMu     sync.Mutex
+	extGen       string
+	extGenLoaded bool
+	extGenKey    string
 
 	// Test-only seams for the model URL guard (pgListModels, testLLM). All remain zero/nil in
 	// production (strict public-only default; only exact host:port entries in
@@ -961,7 +968,9 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/traffic/exchange", perm.Authenticated, s.getTrafficExchange)
 	s.handle(mux, "GET /api/traffic/stream", perm.Authenticated, s.getTrafficStream)
 	s.handle(mux, "GET /api/traffic/blob", perm.Authenticated, s.getTrafficBlob)
-	s.handle(mux, "POST /api/traffic/ingest", perm.Authenticated, s.ingestTraffic)
+	s.handle(mux, "POST /api/traffic/ingest", perm.Extension, s.ingestTraffic) // the browser extension: a session or an extension token
+	s.handle(mux, "POST /api/traffic/extension-token", perm.Authenticated, s.mintExtensionToken)
+	s.handle(mux, "DELETE /api/traffic/extension-token", perm.Authenticated, s.revokeExtensionTokens)
 	s.handle(mux, "POST /api/traffic/replay", perm.Authenticated, s.replayTraffic)
 	s.handle(mux, "POST /api/traffic/import/har", perm.Authenticated, s.importTrafficHAR)
 	s.handle(mux, "GET /api/traffic/export/har", perm.Authenticated, s.exportTrafficHAR)
@@ -1456,10 +1465,17 @@ func restoreRerunIntent(t *Task, before *db.Node) error {
 	if t == nil || before == nil {
 		return fmt.Errorf("missing intent rollback snapshot")
 	}
-	if before.State == "blocked" && before.BlockedReason != "" {
-		return t.Store.SetIntentBlockedReason(before.ID, before.BlockedReason)
+	// Fenced: only roll back while the intent is still open and unclaimed. If a
+	// worker loop claimed it in the window after ReopenIntent, leave its run alone
+	// instead of overwriting "running" (which would make its settle fail).
+	restored, err := t.Store.RestoreReopenedIntent(before.ID, before.State, before.BlockedReason)
+	if err != nil {
+		return err
 	}
-	return t.Store.SetIntentState(before.ID, before.State)
+	if !restored {
+		log.Printf("[rerun] task %s intent #%d: not restored to %q after admission failure (no longer open; a worker likely claimed it)", t.ID, before.ID, before.State)
+	}
+	return nil
 }
 
 func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {

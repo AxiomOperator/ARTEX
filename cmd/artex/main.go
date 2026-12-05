@@ -26,6 +26,7 @@ import (
 	"github.com/Autumn-27/artex/config"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/egress"
+	"github.com/Autumn-27/artex/ghidra"
 	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/artex/server"
 )
@@ -265,6 +266,8 @@ func run() int {
 	}
 	server.LogSecurityStartupWarnings(postureCheck)
 
+	// Read the optional Ghidra key now: the server scrubs it from the environment.
+	ghidra.CaptureAPIKey()
 	sandboxCfg, err := sandbox.PanelConfigFromEnv()
 	if err != nil {
 		slog.Error("[sandbox] invalid configuration", "err", err)

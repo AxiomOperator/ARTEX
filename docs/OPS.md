@@ -5,7 +5,8 @@
 Docker (recommended):
 
 ```bash
-cp .env.example .env          # set POSTGRES_PASSWORD; optionally an LLM key
+cp .env.example .env          # set POSTGRES_PASSWORD and ARTEX_RUNNER_TOKEN; optionally an LLM key
+docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose up -d --build
 docker compose logs artex | grep "Setup token"
 ```
