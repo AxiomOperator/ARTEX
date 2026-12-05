@@ -16,9 +16,12 @@ import (
 type ParsedScope struct {
 	Kind   string // "domain" | "ip" | "cidr" | "icp" | "keyword"
 	Domain string // normalized registrable/root domain (kind=domain)
-	Net    string // normalized CIDR, single IP as /32 or /128 (kind=ip|cidr)
-	Value  string // normalized text (kind=icp|keyword)
-	Raw    string // original input line
+	// SubdomainsOnly marks a "*.domain" rule (kind=domain): it covers the
+	// subdomains of Domain, never Domain itself.
+	SubdomainsOnly bool
+	Net            string // normalized CIDR, single IP as /32 or /128 (kind=ip|cidr)
+	Value          string // normalized text (kind=icp|keyword)
+	Raw            string // original input line
 }
 
 // ScopeInput is the structured API form for a company scope rule. Empty Kind
@@ -253,9 +256,11 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 	if err != nil {
 		return r, fmt.Errorf("not recognizable as a valid domain/IP/CIDR: %s", raw)
 	}
-	// "*.example.com" is how bug bounty programs write a domain and its
-	// subdomains, which is what a domain rule on example.com covers (assets match
-	// on their registrable domain). A deeper wildcard has no such rule yet.
+	// "*.example.com" covers the subdomains of example.com only, never the apex
+	// (SubdomainsOnly); write the bare domain for the apex and its subdomains.
+	// The wildcard stays limited to a registrable domain: rules, attribution and
+	// coverage key on the registrable domain, so "*.api.example.com" would have
+	// no narrower rule to store.
 	if wildcard {
 		if root, err := publicsuffix.EffectiveTLDPlusOne(host); err != nil || root != host {
 			return r, fmt.Errorf("a wildcard is only supported on a registrable domain such as *.example.com: %s", raw)
@@ -281,6 +286,6 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 	if suf, icann := publicsuffix.PublicSuffix(d); icann && suf == d {
 		return r, fmt.Errorf("a bare TLD cannot be used as a scope: %s", raw)
 	}
-	r.Kind, r.Domain = "domain", d
+	r.Kind, r.Domain, r.SubdomainsOnly = "domain", d, wildcard
 	return r, nil
 }

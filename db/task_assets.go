@@ -181,6 +181,12 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 		case "domain":
 			taskScope.Kind = "root_domain"
 			taskScope.Domain = rule.Domain
+			taskScope.SubdomainsOnly = rule.SubdomainsOnly
+			if rule.SubdomainsOnly {
+				// "*.example.com" puts the subdomains in scope, not the apex, so
+				// the apex root_domain asset is not linked to the task.
+				break
+			}
 			var alreadyLinked bool
 			err := tx.QueryRow(`SELECT id, $2=ANY(task_ids) FROM assets WHERE type='root_domain' AND domain=$1`, rule.Domain, taskID).
 				Scan(&assetID, &alreadyLinked)

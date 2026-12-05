@@ -28,7 +28,7 @@ target AS (
   FROM assets a
   JOIN task_scope ts ON (
        (ts.kind='company'     AND a.company_id = ts.company_id)
-    OR (ts.kind='root_domain' AND a.root_domain = ts.domain)
+    OR (ts.kind='root_domain' AND a.root_domain = ts.domain AND NOT (ts.subdomains_only AND COALESCE(a.domain,'') = ts.domain))
     OR (ts.kind='subdomain'   AND a.domain = ts.domain)
     OR (ts.kind IN ('ip','cidr') AND ts.net >>= try_inet(a.ip))
     OR (ts.kind='icp' AND (
@@ -79,7 +79,7 @@ target AS (
   FROM assets a
   JOIN task_scope ts ON ts.approved_by_operator=true AND (
        (ts.kind='company'     AND a.company_id = ts.company_id)
-    OR (ts.kind='root_domain' AND a.root_domain = ts.domain)
+    OR (ts.kind='root_domain' AND a.root_domain = ts.domain AND NOT (ts.subdomains_only AND COALESCE(a.domain,'') = ts.domain))
     OR (ts.kind='subdomain'   AND a.domain = ts.domain)
     OR (ts.kind IN ('ip','cidr') AND (ts.net >>= try_inet(a.ip) OR ts.net >>= try_inet(a.domain)))
     OR (ts.kind='icp' AND (
@@ -96,7 +96,7 @@ func (s *AssetStore) ListTaskScopeWithSources(taskID int64) ([]TaskScope, error)
 	rows, err := s.db.Query(`WITH `+directTaskContextCTE+`
 SELECT ts.id, ts.task_id, ts.kind, COALESCE(ts.company_id,0), COALESCE(c.name,''), COALESCE(ts.domain,''),
        COALESCE(ts.net::text,''), COALESCE(ts.value,''), ts.source, COALESCE(ts.reason,''), COALESCE(ts.expanded,false),
-       COALESCE(ts.approved_by_operator,false)
+       COALESCE(ts.approved_by_operator,false), ts.subdomains_only
 FROM task_scope ts
 JOIN context_tasks ctx ON ctx.task_id=ts.task_id
 LEFT JOIN companies c ON c.id=ts.company_id
@@ -109,7 +109,7 @@ ORDER BY CASE WHEN ts.task_id=$1 THEN 0 ELSE 1 END, ts.id`, taskID)
 	for rows.Next() {
 		var scope TaskScope
 		var companyID int64
-		if err := rows.Scan(&scope.ID, &scope.TaskID, &scope.Kind, &companyID, &scope.CompanyName, &scope.Domain, &scope.Net, &scope.Value, &scope.Source, &scope.Reason, &scope.Expanded, &scope.ApprovedByOperator); err != nil {
+		if err := rows.Scan(&scope.ID, &scope.TaskID, &scope.Kind, &companyID, &scope.CompanyName, &scope.Domain, &scope.Net, &scope.Value, &scope.Source, &scope.Reason, &scope.Expanded, &scope.ApprovedByOperator, &scope.SubdomainsOnly); err != nil {
 			return nil, err
 		}
 		if companyID > 0 {
@@ -219,7 +219,7 @@ context_assets AS (
   FROM assets a
   JOIN task_scope ts ON (
        (ts.kind='company'     AND a.company_id=ts.company_id)
-    OR (ts.kind='root_domain' AND a.root_domain=ts.domain)
+    OR (ts.kind='root_domain' AND a.root_domain = ts.domain AND NOT (ts.subdomains_only AND COALESCE(a.domain,'') = ts.domain))
     OR (ts.kind='subdomain'   AND a.domain=ts.domain)
     OR (ts.kind IN ('ip','cidr') AND ts.net >>= try_inet(a.ip))
     OR (ts.kind='icp' AND (

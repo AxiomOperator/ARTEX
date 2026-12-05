@@ -654,6 +654,11 @@ func restoreTaskScopes(tx *sql.Tx, raw json.RawMessage) ([]string, error) {
 		if _, ok := row["approved_by_operator"]; !ok {
 			row["approved_by_operator"] = false
 		}
+		// Archives made before migration 0030 have no subdomains_only: their
+		// domain rows covered the apex and its subdomains, which false keeps.
+		if v, ok := row["subdomains_only"]; !ok || v == nil {
+			row["subdomains_only"] = false
+		}
 		kept = append(kept, row)
 	}
 	if len(kept) == 0 {

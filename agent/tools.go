@@ -1089,7 +1089,7 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 					entry := map[string]any{"kind": row.Kind, "source": budget.take(row.Source, 300)}
 					switch {
 					case row.Domain != "":
-						entry["value"] = budget.take(row.Domain, 400)
+						entry["value"] = budget.take(row.DisplayDomain(), 400)
 					case row.Net != "":
 						entry["value"] = budget.take(row.Net, 400)
 					case row.Value != "":

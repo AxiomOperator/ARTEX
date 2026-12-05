@@ -162,11 +162,7 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 		Reserved: defaultReservedPrefixes,
 	}
 	for _, d := range domains {
-		d = strings.ToLower(strings.TrimSpace(d))
-		d = strings.TrimPrefix(d, "*.")
-		d = strings.TrimPrefix(d, ".")
-		d = strings.TrimSuffix(d, ".")
-		if d != "" {
+		if d = NormalizeScopeDomain(d); d != "" {
 			p.Domains = append(p.Domains, d)
 		}
 	}
@@ -210,12 +206,43 @@ func (p *EgressPolicy) domainAllowed(host string) bool {
 	if h == "" {
 		return false
 	}
-	for _, suffix := range p.Domains {
-		if h == suffix || strings.HasSuffix(h, "."+suffix) {
+	for _, entry := range p.Domains {
+		if ScopeDomainMatches(entry, h) {
 			return true
 		}
 	}
 	return false
+}
+
+// NormalizeScopeDomain canonicalizes one scope domain entry: lower case, no
+// trailing dot. "*.example.com" keeps its wildcard (subdomains only); a legacy
+// leading dot (".example.com") is the bare domain, as before.
+func NormalizeScopeDomain(d string) string {
+	d = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d)), ".")
+	if rest, ok := strings.CutPrefix(d, "*."); ok {
+		rest = strings.TrimPrefix(rest, ".")
+		if rest == "" {
+			return ""
+		}
+		return "*." + rest
+	}
+	return strings.TrimPrefix(d, ".")
+}
+
+// ScopeDomainMatches reports whether host is covered by one scope domain entry.
+// A bare entry "example.com" covers the apex and every subdomain; a wildcard
+// entry "*.example.com" covers subdomains only (a.example.com, x.y.example.com),
+// never example.com itself. Matching is on a label boundary.
+func ScopeDomainMatches(entry, host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	e := NormalizeScopeDomain(entry)
+	if h == "" || e == "" {
+		return false
+	}
+	if suffix, ok := strings.CutPrefix(e, "*."); ok {
+		return strings.HasSuffix(h, "."+suffix)
+	}
+	return h == e || strings.HasSuffix(h, "."+e)
 }
 
 func (p *EgressPolicy) inNever(addr netip.Addr) bool {

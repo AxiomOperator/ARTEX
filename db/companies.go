@@ -41,6 +41,8 @@ type ScopeRule struct {
 	Value     string `json:"value,omitempty"`
 	Raw       string `json:"raw"`
 	Reason    string `json:"reason,omitempty"`
+	// SubdomainsOnly marks a "*.domain" rule: subdomains of Domain, not Domain.
+	SubdomainsOnly bool `json:"subdomains_only,omitempty"`
 }
 
 // CompanyStore operates on the companies + company_scope tables.
@@ -300,7 +302,7 @@ ORDER BY c.name`)
 func (s *CompanyStore) GetScope(companyID int64) ([]ScopeRule, error) {
 	rows, err := s.db.Query(`
 SELECT id, company_id, kind,
-       COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), raw, COALESCE(reason,'')
+       COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), raw, COALESCE(reason,''), subdomains_only
 FROM company_scope
 WHERE company_id = $1
 ORDER BY id`, companyID)
@@ -311,7 +313,7 @@ ORDER BY id`, companyID)
 	out := make([]ScopeRule, 0)
 	for rows.Next() {
 		var r ScopeRule
-		if err := rows.Scan(&r.ID, &r.CompanyID, &r.Kind, &r.Domain, &r.Net, &r.Value, &r.Raw, &r.Reason); err != nil {
+		if err := rows.Scan(&r.ID, &r.CompanyID, &r.Kind, &r.Domain, &r.Net, &r.Value, &r.Raw, &r.Reason, &r.SubdomainsOnly); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -466,11 +468,28 @@ func insertScopeRuleTx(tx *sql.Tx, companyID int64, rule ParsedScope, reason str
 	var res interface{ RowsAffected() (int64, error) }
 	switch rule.Kind {
 	case "domain":
+		// One row per (company, domain): "*.x" (subdomains_only) and "x" share it.
+		// An unapproved write never changes an existing row. An operator write
+		// approves the row: over an unapproved row its own meaning replaces the
+		// agent's, over an approved one the two combine (bare wins, apex plus
+		// subdomains), and re-entering what is already approved changes nothing.
+		domainConflict := "DO NOTHING"
+		if approved {
+			domainConflict = `DO UPDATE SET
+    approved_by_operator = TRUE,
+    raw = CASE WHEN company_scope.approved_by_operator AND NOT EXCLUDED.subdomains_only THEN EXCLUDED.raw
+               WHEN company_scope.approved_by_operator THEN company_scope.raw ELSE EXCLUDED.raw END,
+    subdomains_only = CASE WHEN company_scope.approved_by_operator
+                           THEN company_scope.subdomains_only AND EXCLUDED.subdomains_only
+                           ELSE EXCLUDED.subdomains_only END
+WHERE NOT company_scope.approved_by_operator
+   OR (company_scope.subdomains_only AND NOT EXCLUDED.subdomains_only)`
+		}
 		res, err = tx.Exec(`
-INSERT INTO company_scope(company_id, kind, domain, raw, reason, approved_by_operator)
-VALUES ($1, 'domain', $2, $3, $4, $5)
-ON CONFLICT ON CONSTRAINT uq_sv2_domain `+onConflict,
-			companyID, rule.Domain, rule.Raw, reason, approved)
+INSERT INTO company_scope(company_id, kind, domain, raw, reason, approved_by_operator, subdomains_only)
+VALUES ($1, 'domain', $2, $3, $4, $5, $6)
+ON CONFLICT ON CONSTRAINT uq_sv2_domain `+domainConflict,
+			companyID, rule.Domain, rule.Raw, reason, approved, rule.SubdomainsOnly)
 	case "ip", "cidr":
 		res, err = tx.Exec(`
 INSERT INTO company_scope(company_id, kind, net, raw, reason, approved_by_operator)
@@ -533,6 +552,8 @@ WITH matched AS (
     SELECT DISTINCT ON (a.id) a.id AS asset_id, cs.company_id
     FROM assets a
     JOIN company_scope cs ON cs.kind = 'domain' AND a.root_domain = cs.domain
+         -- a "*.domain" rule does not own the apex itself
+         AND NOT (cs.subdomains_only AND COALESCE(a.domain, '') = cs.domain)
     WHERE a.company_id IS NULL
       AND a.type IN ('root_domain','subdomain','service','endpoint')
       AND a.root_domain IS NOT NULL
@@ -745,14 +766,22 @@ type companyScopeQueryer interface {
 }
 
 func resolveCompanyWithICP(q companyScopeQueryer, rootDomain, ipStr, icp string) (*int64, error) {
+	return resolveCompanyForHost(q, "", rootDomain, ipStr, icp)
+}
+
+// resolveCompanyForHost is resolveCompanyWithICP for an asset whose host is
+// known: a "*.domain" rule does not own an asset whose host is the apex. An
+// empty host means unknown, and every domain rule on rootDomain applies.
+func resolveCompanyForHost(q companyScopeQueryer, host, rootDomain, ipStr, icp string) (*int64, error) {
 	if rootDomain != "" {
 		var cid int64
 		err := q.QueryRow(`
 SELECT company_id FROM company_scope
 WHERE kind = 'domain'
   AND domain = $1
+  AND NOT (subdomains_only AND $2 = domain)
 ORDER BY length(domain) DESC, company_id
-LIMIT 1`, rootDomain).Scan(&cid)
+LIMIT 1`, rootDomain, DomainKey(host)).Scan(&cid)
 		if err == nil {
 			return &cid, nil
 		}

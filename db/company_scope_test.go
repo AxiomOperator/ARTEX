@@ -55,6 +55,7 @@ func TestParseAutoScopeLine(t *testing.T) {
 		input      string
 		kind       string
 		normalized string
+		subOnly    bool
 		wantErr    bool
 	}{
 		{name: "domain", input: "example.com", kind: "domain", normalized: "example.com"},
@@ -85,9 +86,9 @@ func TestParseAutoScopeLine(t *testing.T) {
 		{name: "overbroad cidr", input: "10.0.0.0/8", wantErr: true},
 		{name: "bare suffix", input: "co.uk", wantErr: true},
 		{name: "empty domain label", input: "foo..example.com", wantErr: true},
-		{name: "wildcard domain", input: "*.example.com", kind: "domain", normalized: "example.com"},
-		{name: "wildcard url", input: "https://*.Example.com:8443/", kind: "domain", normalized: "example.com"},
-		{name: "wildcard idn", input: "*.bücher.de", kind: "domain", normalized: "xn--bcher-kva.de"},
+		{name: "wildcard domain", input: "*.example.com", kind: "domain", normalized: "example.com", subOnly: true},
+		{name: "wildcard url", input: "https://*.Example.com:8443/", kind: "domain", normalized: "example.com", subOnly: true},
+		{name: "wildcard idn", input: "*.bücher.de", kind: "domain", normalized: "xn--bcher-kva.de", subOnly: true},
 		{name: "wildcard subdomain", input: "*.api.example.com", wantErr: true},
 		{name: "wildcard suffix", input: "*.co.uk", wantErr: true},
 	}
@@ -114,6 +115,9 @@ func TestParseAutoScopeLine(t *testing.T) {
 			}
 			if got != tc.normalized {
 				t.Fatalf("normalized=%q want %q", got, tc.normalized)
+			}
+			if rule.SubdomainsOnly != tc.subOnly {
+				t.Fatalf("SubdomainsOnly=%v want %v", rule.SubdomainsOnly, tc.subOnly)
 			}
 		})
 	}
@@ -440,8 +444,9 @@ func TestCompanyScopeAttribution(t *testing.T) {
 	mustNil(ipOutID, "out-of-CIDR ip")
 }
 
-// A "*.example.com" line is stored as the example.com domain rule, so it
-// attributes the subdomains just as a plain example.com line does.
+// A "*.example.com" line is stored as the example.com domain rule marked
+// subdomains_only: it attributes the subdomains but not the apex. Adding the
+// bare example.com line widens the rule to the apex.
 func TestCompanyScopeWildcardAttribution(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -492,5 +497,43 @@ func TestCompanyScopeWildcardAttribution(t *testing.T) {
 	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, id).Scan(&got)
 	if got == nil || *got != cid {
 		t.Fatalf("api.%s company_id = %v, want %d", root, got, cid)
+	}
+
+	var subOnly bool
+	if err := d.QueryRow(`SELECT subdomains_only FROM company_scope WHERE company_id = $1 AND kind = 'domain'`, cid).Scan(&subOnly); err != nil || !subOnly {
+		t.Fatalf("subdomains_only = %v (%v), want true", subOnly, err)
+	}
+	apexID, err := as.UpsertRootDomain(UpsertRootDomainReq{Domain: root})
+	if err != nil {
+		t.Fatalf("UpsertRootDomain: %v", err)
+	}
+	got = nil
+	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, apexID).Scan(&got)
+	if got != nil {
+		t.Fatalf("apex %s company_id = %d, want none under *.%s", root, *got, root)
+	}
+	// An agent (unapproved) bare line must not widen an approved wildcard.
+	cs.AddScope(cid, []string{root}, "agent", false)
+	if err := d.QueryRow(`SELECT subdomains_only FROM company_scope WHERE company_id = $1 AND kind = 'domain'`, cid).Scan(&subOnly); err != nil || !subOnly {
+		t.Fatalf("after unapproved bare line subdomains_only = %v (%v), want true", subOnly, err)
+	}
+	// The operator's bare line covers the apex; recompute attributes it.
+	cs.AddScope(cid, []string{root}, "unit test", true)
+	if err := d.QueryRow(`SELECT subdomains_only FROM company_scope WHERE company_id = $1 AND kind = 'domain'`, cid).Scan(&subOnly); err != nil || subOnly {
+		t.Fatalf("after bare line subdomains_only = %v (%v), want false", subOnly, err)
+	}
+	got = nil
+	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, apexID).Scan(&got)
+	if got == nil || *got != cid {
+		t.Fatalf("apex %s company_id = %v after bare line, want %d", root, got, cid)
+	}
+	// A later wildcard line does not narrow the approved bare rule.
+	cs.AddScope(cid, []string{"*." + root}, "unit test", true)
+	if err := d.QueryRow(`SELECT subdomains_only FROM company_scope WHERE company_id = $1 AND kind = 'domain'`, cid).Scan(&subOnly); err != nil || subOnly {
+		t.Fatalf("after second wildcard subdomains_only = %v (%v), want false", subOnly, err)
+	}
+	rules, err := cs.GetScope(cid)
+	if err != nil || len(rules) != 1 || rules[0].SubdomainsOnly {
+		t.Fatalf("GetScope = %+v, %v", rules, err)
 	}
 }

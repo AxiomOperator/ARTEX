@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"strings"
+
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 // egressExecer is satisfied by *DB, *sql.DB and *sql.Tx.
@@ -26,7 +28,9 @@ const snapshotCompanyEgressSQL = `
 INSERT INTO task_scope_egress(task_id, kind, value, company_id)
 SELECT $1, e.kind, e.value, e.company_id
 FROM (
-    SELECT 'domain' AS kind, lower(trim(cs.domain)) AS value, cs.company_id
+    SELECT 'domain' AS kind,
+           CASE WHEN cs.subdomains_only THEN '*.' ELSE '' END || lower(trim(cs.domain)) AS value,
+           cs.company_id
     FROM company_scope cs
     JOIN unnest($2::bigint[]) AS ids(id) ON ids.id = cs.company_id
     WHERE cs.kind = 'domain' AND COALESCE(cs.domain, '') <> ''
@@ -91,9 +95,8 @@ func (d *DB) TaskEgressGrants(taskID int64) ([]ScopeEgress, error) {
 	var out []ScopeEgress
 	add := func(kind, value string) {
 		if kind == "domain" {
-			value = strings.ToLower(strings.TrimSpace(value))
-			value = strings.TrimPrefix(value, "*.")
-			value = strings.TrimPrefix(value, ".")
+			// "*.x" stays a subdomain-only grant (sandbox.ScopeDomainMatches).
+			value = sandbox.NormalizeScopeDomain(value)
 		} else {
 			value = strings.TrimSpace(value)
 		}
@@ -109,7 +112,7 @@ func (d *DB) TaskEgressGrants(taskID int64) ([]ScopeEgress, error) {
 			out = append(out, ScopeEgress{Kind: kind, Value: value})
 		}
 	}
-	rows, err := d.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, taskID)
+	rows, err := d.Query(`SELECT kind, COALESCE(CASE WHEN subdomains_only AND domain IS NOT NULL THEN '*.' || domain ELSE domain END,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, taskID)
 	if err != nil {
 		return nil, err
 	}

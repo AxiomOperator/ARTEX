@@ -36,6 +36,8 @@ func TestTaskEgressGrants(t *testing.T) {
 		{`INSERT INTO task_scope(task_id, kind, domain, source, approved_by_operator, expanded) VALUES ($1, 'subdomain', 'expanded.test', 'manual', true, true)`, []any{taskID}},
 		{`INSERT INTO task_scope(task_id, kind, company_id, source, approved_by_operator) VALUES ($1, 'company', $2, 'manual', true)`, []any{taskID, companyID}},
 		{`INSERT INTO task_scope_egress(task_id, kind, value, company_id) VALUES ($1, 'domain', '*.Lab.test', $2), ($1, 'cidr', '198.51.100.0/24', $2)`, []any{taskID, companyID}},
+		{`INSERT INTO task_scope(task_id, kind, domain, source, approved_by_operator, subdomains_only) VALUES ($1, 'root_domain', 'wild.test', 'manual', true, true)`, []any{taskID}},
+		{`INSERT INTO task_scope(task_id, kind, domain, source, approved_by_operator) VALUES ($1, 'root_domain', 'bare.test', 'manual', true)`, []any{taskID}},
 	}
 	for _, s := range seeds {
 		if _, err := d.Exec(s.stmt, s.args...); err != nil {
@@ -53,12 +55,13 @@ func TestTaskEgressGrants(t *testing.T) {
 		}
 		byKind[g.Kind][g.Value] = true
 	}
-	for _, want := range []string{"lab.test"} {
+	// A "*." entry stays subdomain-only (lower-cased); a bare one stays bare.
+	for _, want := range []string{"*.lab.test", "*.wild.test", "bare.test"} {
 		if !byKind["domain"][want] {
 			t.Errorf("domains %v, want %s", byKind["domain"], want)
 		}
 	}
-	for _, bad := range []string{"unapproved.test", "expanded.test", "*.lab.test", "*.Lab.test"} {
+	for _, bad := range []string{"unapproved.test", "expanded.test", "lab.test", "*.Lab.test", "wild.test"} {
 		if byKind["domain"][bad] {
 			t.Errorf("domains %v, must not hold %s", byKind["domain"], bad)
 		}

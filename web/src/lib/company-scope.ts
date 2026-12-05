@@ -88,7 +88,8 @@ function domainHostname(value: string): string | null {
       .replace(/^\[|\]$/g, "")
       .replace(/\.$/, "")
       .toLowerCase();
-    // "*.example.com" scopes a domain and its subdomains; the server accepts it on a registrable domain.
+    // "*.example.com" scopes the subdomains of example.com only, not the apex; the server
+    // accepts it on a registrable domain. Write the bare domain for the apex and its subdomains.
     if (hostname.startsWith("*.")) {
       const domain = hostname.slice(2);
       return ipVersion(domain) === null ? domain : null;

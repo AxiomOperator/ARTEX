@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AxiomOperator/ARTEX/db"
+	"github.com/AxiomOperator/ARTEX/sandbox"
 )
 
 // Block codes of the gate decision. Like the codes of a target request they
@@ -532,7 +533,8 @@ func (c *targetCheck) pinUsed(ct *checkedTarget, pin *db.TargetPin, nameOnly boo
 
 // scopeGrantCover reports whether an operator-approved egress grant covers the
 // target. It mirrors the sandbox proxy's allowlist rules (sandbox/policy.go)
-// exactly: a domain must match a granted domain (exact or subdomain), and an
+// exactly: a domain must match a granted domain (the domain or a subdomain of a
+// bare grant, a subdomain only of a "*." grant), and an
 // IP literal or a range must fall inside granted CIDRs; a range target is
 // covered only when the whole range sits inside one grant. Ports play no role
 // in a grant, which is why a grant can never be answered by the pin lookup
@@ -557,7 +559,9 @@ func scopeGrantCover(grants []db.ScopeEgress, ct *checkedTarget) bool {
 			return false
 		}
 		for _, g := range grants {
-			if g.Kind == "domain" && (h == g.Value || strings.HasSuffix(h, "."+g.Value)) {
+			// sandbox.ScopeDomainMatches: "*.x" covers subdomains of x only,
+			// exactly as the egress proxy decides.
+			if g.Kind == "domain" && sandbox.ScopeDomainMatches(g.Value, h) {
 				return true
 			}
 		}

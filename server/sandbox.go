@@ -108,10 +108,10 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	var errs []error
 	seenDom := map[string]bool{}
 	seenCIDR := map[string]bool{}
+	// "*.x" stays a subdomain-only entry (sandbox.ScopeDomainMatches); "x"
+	// covers the apex and its subdomains. Both may be listed.
 	addDom := func(d string) {
-		d = strings.ToLower(strings.TrimSpace(d))
-		d = strings.TrimPrefix(d, "*.")
-		d = strings.TrimPrefix(d, ".")
+		d = sandbox.NormalizeScopeDomain(d)
 		if d != "" && !seenDom[d] {
 			seenDom[d] = true
 			info.ScopeDomains = append(info.ScopeDomains, d)
@@ -126,7 +126,7 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	}
 	var companyIDs []int64
 	seenComp := map[int64]bool{}
-	if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
+	if rows, err := pg.Query(`SELECT kind, COALESCE(CASE WHEN subdomains_only AND domain IS NOT NULL THEN '*.' || domain ELSE domain END,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var kind, dom, netStr, val string
@@ -188,7 +188,10 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 			} else {
 				switch kind {
 				case "exact_domain", "domain_suffix":
-					addDom(pat)
+					// An asset rule pattern keeps its own meaning: domain_suffix
+					// "*.x" covers x and its subdomains (asset_intercept_match.go),
+					// so it is passed on bare, as before.
+					addDom(strings.TrimPrefix(strings.TrimSpace(pat), "*."))
 				// The single-address kind is exact_ip (asset_intercept_match.go);
 				// NewEgressPolicy reads a bare address as a host prefix.
 				case "cidr", "exact_ip":

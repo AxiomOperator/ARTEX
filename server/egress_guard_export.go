@@ -91,6 +91,11 @@ func ExportEgressGuardScope(pg *db.DB, taskIDs []int64) (EgressGuardScope, error
 			return EgressGuardScope{}, fmt.Errorf("task %d: %w", id, err)
 		}
 		for _, d := range pol.Domains {
+			// dnsmasq's ipset=/x/ always covers x and its subdomains, so a
+			// subdomain-only "*.x" entry is exported as x: wider on this coarse
+			// DNS-driven layer only. The egress proxy and the panel's own checks
+			// (sandbox.ScopeDomainMatches) still refuse the apex.
+			d = strings.TrimPrefix(d, "*.")
 			if !egressGuardDomainRE.MatchString(d) {
 				skip(d, "not a hostname suffix")
 				continue

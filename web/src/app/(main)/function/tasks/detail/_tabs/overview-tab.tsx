@@ -56,7 +56,7 @@ function cacheHitRate(cacheRead: number, input: number): string {
 // Display value of one test-scope row: domain / CIDR / company.
 function scopeValue(row: TaskScopeRow): string {
   if (row.value) return row.value;
-  if (row.domain) return row.domain;
+  if (row.domain) return row.subdomains_only ? `*.${row.domain}` : row.domain;
   if (row.net) return row.net;
   if (row.company_id) return row.company_name?.trim() ? row.company_name : t("Company #{id}", { id: row.company_id });
   return "—";

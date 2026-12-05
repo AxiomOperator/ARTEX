@@ -370,6 +370,8 @@ export interface TaskScopeRow {
   company_id?: number;
   company_name?: string; // resolved by a backend JOIN on companies; present only for kind=company
   domain?: string;
+  // true for a "*.domain" row: the subdomains of domain, never domain itself
+  subdomains_only?: boolean;
   net?: string;
   value?: string;
   source: "auto" | "agent" | "manual";

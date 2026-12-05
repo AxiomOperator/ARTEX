@@ -1187,3 +1187,28 @@ func TestTargetGateNoGrantsKeepsPinBehaviour(t *testing.T) {
 	g := newGate(t)
 	g.requests("no grants, no pins", g.check("Bash", `{"command":"curl http://192.0.2.5:8095/api"}`))
 }
+
+// A "*.x" scope grant covers subdomains of x only, as the egress proxy does;
+// a bare grant covers the apex too.
+func TestScopeGrantCoverWildcardSubdomainOnly(t *testing.T) {
+	wild := []db.ScopeEgress{{Kind: "domain", Value: "*.client.com"}}
+	bare := []db.ScopeEgress{{Kind: "domain", Value: "client.com"}}
+	cases := []struct {
+		grants []db.ScopeEgress
+		host   string
+		want   bool
+	}{
+		{wild, "client.com", false},
+		{wild, "api.client.com", true},
+		{wild, "x.y.client.com", true},
+		{wild, "badclient.com", false},
+		{bare, "client.com", true},
+		{bare, "api.client.com", true},
+	}
+	for _, c := range cases {
+		ct := &checkedTarget{Target: Target{Host: c.host, Kind: TargetDomain}}
+		if got := scopeGrantCover(c.grants, ct); got != c.want {
+			t.Errorf("scopeGrantCover(%v, %s) = %v, want %v", c.grants, c.host, got, c.want)
+		}
+	}
+}

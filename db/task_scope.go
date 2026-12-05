@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // TaskScope is one row of a task's test scope — coverage scope, not enforced: it is
@@ -33,6 +35,18 @@ type TaskScope struct {
 	Reason             string `json:"reason,omitempty"`
 	Expanded           bool   `json:"expanded,omitempty"`
 	ApprovedByOperator bool   `json:"approved_by_operator"`
+	// SubdomainsOnly marks a "*.domain" root_domain row: it covers the
+	// subdomains of Domain, never Domain itself.
+	SubdomainsOnly bool `json:"subdomains_only,omitempty"`
+}
+
+// DisplayDomain is Domain as an operator wrote it: "*.example.com" for a
+// subdomain-only row, the bare domain otherwise.
+func (t TaskScope) DisplayDomain() string {
+	if t.SubdomainsOnly && t.Domain != "" {
+		return "*." + t.Domain
+	}
+	return t.Domain
 }
 
 // stripHostPort drops a trailing :port from a host:port / ip:port / [ipv6]:port
@@ -84,19 +98,27 @@ func (s *AssetStore) upsertTaskScopeResult(ts TaskScope) (bool, error) {
 	if src == "" {
 		src = "auto"
 	}
+	// "*.x" and "x" share one row (the unique key ignores subdomains_only).
+	subOnly := ts.SubdomainsOnly && ts.Domain != ""
 	query := `
-INSERT INTO task_scope(task_id, kind, company_id, domain, net, value, source, reason, expanded, approved_by_operator)
-VALUES ($1,$2,$3,$4,$5::cidr,$6,$7,NULLIF($8,''),$9,$10)
+INSERT INTO task_scope(task_id, kind, company_id, domain, net, value, source, reason, expanded, approved_by_operator, subdomains_only)
+VALUES ($1,$2,$3,$4,$5::cidr,$6,$7,NULLIF($8,''),$9,$10,$11)
 ON CONFLICT DO NOTHING`
 	if ts.ApprovedByOperator {
 		// Operator-only path may promote an existing unapproved coverage row to
 		// approved_by_operator=true (and clear expanded). Agent/auto paths never
-		// enter this branch and always use ON CONFLICT DO NOTHING with false.
+		// enter this branch and always use ON CONFLICT DO NOTHING with false, so
+		// they never change an existing row's coverage either. The operator's
+		// wildcard choice replaces an unapproved row's, and combines with an
+		// approved one (bare wins: apex plus subdomains).
 		query = `
-INSERT INTO task_scope(task_id, kind, company_id, domain, net, value, source, reason, expanded, approved_by_operator)
-VALUES ($1,$2,$3,$4,$5::cidr,$6,$7,NULLIF($8,''),false,true)
+INSERT INTO task_scope(task_id, kind, company_id, domain, net, value, source, reason, expanded, approved_by_operator, subdomains_only)
+VALUES ($1,$2,$3,$4,$5::cidr,$6,$7,NULLIF($8,''),false,true,$9)
 ON CONFLICT (task_id, kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(company_id,0), COALESCE(value,''))
-DO UPDATE SET approved_by_operator = TRUE, source = 'manual', expanded = FALSE`
+DO UPDATE SET approved_by_operator = TRUE, source = 'manual', expanded = FALSE,
+    subdomains_only = CASE WHEN task_scope.approved_by_operator
+                           THEN task_scope.subdomains_only AND EXCLUDED.subdomains_only
+                           ELSE EXCLUDED.subdomains_only END`
 	}
 	var (
 		result sql.Result
@@ -104,14 +126,14 @@ DO UPDATE SET approved_by_operator = TRUE, source = 'manual', expanded = FALSE`
 	)
 	if ts.ApprovedByOperator {
 		if s.tx != nil {
-			result, err = s.tx.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason)
+			result, err = s.tx.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason, subOnly)
 		} else {
-			result, err = s.db.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason)
+			result, err = s.db.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason, subOnly)
 		}
 	} else if s.tx != nil {
-		result, err = s.tx.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason, ts.Expanded, false)
+		result, err = s.tx.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason, ts.Expanded, false, subOnly)
 	} else {
-		result, err = s.db.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason, ts.Expanded, false)
+		result, err = s.db.Exec(query, ts.TaskID, ts.Kind, companyVal, domainVal, netVal, valueVal, src, ts.Reason, ts.Expanded, false, subOnly)
 	}
 	if err != nil {
 		return false, err
@@ -226,6 +248,16 @@ func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source 
 		}
 		ts.CompanyID = &comp.ID
 	case "root_domain":
+		// "*.example.com": the subdomains of example.com only, never the apex.
+		// Like company scope, a wildcard is accepted on a registrable domain.
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(value), "*."); ok {
+			d := DomainKey(stripHostPort(rest))
+			if root, err := publicsuffix.EffectiveTLDPlusOne(d); err != nil || d == "" || root != d {
+				return ts, fmt.Errorf("a wildcard is only supported on a registrable domain such as *.example.com: %s", value)
+			}
+			ts.Domain, ts.SubdomainsOnly = d, true
+			break
+		}
 		d := DomainKey(stripHostPort(value))
 		root, _ := RootDomain(d)
 		if root == "" {
@@ -236,6 +268,9 @@ func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source 
 		}
 		ts.Domain = root
 	case "subdomain":
+		if strings.HasPrefix(strings.TrimSpace(value), "*.") {
+			return ts, fmt.Errorf("a wildcard needs kind root_domain (*.example.com covers the subdomains of example.com): %s", value)
+		}
 		d := DomainKey(stripHostPort(value))
 		if d == "" {
 			return ts, fmt.Errorf("invalid subdomain: %s", value)
@@ -321,8 +356,12 @@ func (s *AssetStore) isScopeExpansion(taskID int64, candidate TaskScope) (bool, 
 			if r.Kind == "company" && r.CompanyID != nil && *r.CompanyID > 0 {
 				var matched int
 				err := s.db.QueryRow(
-					`SELECT 1 FROM company_scope WHERE company_id=$1 AND kind='domain' AND ($2 = domain OR right($2, length(domain)+1) = '.' || domain) LIMIT 1`,
-					*r.CompanyID, candidate.Domain,
+					// A subdomain of a rule is covered by it; the rule's own domain
+					// only by a bare rule, or by a "*." rule when the candidate is
+					// itself "*." on that domain.
+					`SELECT 1 FROM company_scope WHERE company_id=$1 AND kind='domain'
+  AND (right($2, length(domain)+1) = '.' || domain OR ($2 = domain AND (NOT subdomains_only OR $3))) LIMIT 1`,
+					*r.CompanyID, candidate.Domain, candidate.SubdomainsOnly,
 				).Scan(&matched)
 				if err == nil && matched == 1 {
 					return false, nil
@@ -340,10 +379,15 @@ func scopeRowCovers(existing, cand TaskScope) bool {
 			return false
 		}
 		if existing.Kind == "root_domain" {
-			return cand.Domain == existing.Domain || strings.HasSuffix(cand.Domain, "."+existing.Domain)
+			if strings.HasSuffix(cand.Domain, "."+existing.Domain) {
+				return true
+			}
+			// The apex itself: a bare row covers it; a "*." row covers only
+			// another "*." row on the same domain (the same subdomains).
+			return cand.Domain == existing.Domain && (!existing.SubdomainsOnly || cand.SubdomainsOnly)
 		}
 		if existing.Kind == "subdomain" {
-			return cand.Domain == existing.Domain
+			return cand.Domain == existing.Domain && !cand.SubdomainsOnly
 		}
 	case "ip", "cidr":
 		if existing.Net == "" || cand.Net == "" {
@@ -401,7 +445,7 @@ func (s *AssetStore) ListTaskScope(taskID int64) ([]TaskScope, error) {
 	rows, err := s.db.Query(`
 SELECT ts.id, ts.kind, COALESCE(ts.company_id,0), COALESCE(c.name,''), COALESCE(ts.domain,''),
        COALESCE(ts.net::text,''), COALESCE(ts.value,''), ts.source, COALESCE(ts.reason,''), COALESCE(ts.expanded,false),
-       COALESCE(ts.approved_by_operator,false)
+       COALESCE(ts.approved_by_operator,false), ts.subdomains_only
 FROM task_scope ts
 LEFT JOIN companies c ON c.id=ts.company_id
 WHERE ts.task_id=$1 ORDER BY ts.id`, taskID)
@@ -413,7 +457,7 @@ WHERE ts.task_id=$1 ORDER BY ts.id`, taskID)
 	for rows.Next() {
 		var t TaskScope
 		var cid int64
-		if err := rows.Scan(&t.ID, &t.Kind, &cid, &t.CompanyName, &t.Domain, &t.Net, &t.Value, &t.Source, &t.Reason, &t.Expanded, &t.ApprovedByOperator); err != nil {
+		if err := rows.Scan(&t.ID, &t.Kind, &cid, &t.CompanyName, &t.Domain, &t.Net, &t.Value, &t.Source, &t.Reason, &t.Expanded, &t.ApprovedByOperator, &t.SubdomainsOnly); err != nil {
 			return nil, err
 		}
 		t.TaskID = taskID
@@ -485,7 +529,8 @@ const declaredScopeFilter = `(ts.source <> 'auto' OR EXISTS (
     SELECT 1 FROM task_scope d
     WHERE d.task_id = ts.task_id AND d.source <> 'auto' AND (
          (d.kind IN ('root_domain','subdomain') AND ts.domain IS NOT NULL
-          AND (ts.domain = d.domain OR right(ts.domain, length(d.domain)+1) = '.' || d.domain))
+          AND (right(ts.domain, length(d.domain)+1) = '.' || d.domain
+               OR (ts.domain = d.domain AND (NOT d.subdomains_only OR ts.subdomains_only))))
       OR (d.kind IN ('ip','cidr') AND ts.net IS NOT NULL AND ts.net <<= d.net)
     )
   ))`
@@ -498,7 +543,7 @@ target AS (
   FROM assets a
   JOIN task_scope ts ON ts.task_id = $1 AND (
        (ts.kind='company'     AND a.company_id = ts.company_id)
-    OR (ts.kind='root_domain' AND a.root_domain = ts.domain)
+    OR (ts.kind='root_domain' AND a.root_domain = ts.domain AND NOT (ts.subdomains_only AND COALESCE(a.domain,'') = ts.domain))
     OR (ts.kind='subdomain'   AND a.domain = ts.domain)
     OR (ts.kind IN ('ip','cidr') AND ts.net >>= try_inet(a.ip))
     OR (ts.kind='icp' AND (
