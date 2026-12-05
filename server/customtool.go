@@ -955,7 +955,9 @@ func sandboxRedirectCheck(policy func(context.Context) *sandbox.EgressPolicy, ch
 // sandboxHTTPTransport makes every connection of an http tool call go through
 // the WebFetch sandbox dialer, which checks the host against the policy and
 // dials only the IP it resolved and allowed. tr is httpToolTransport's result:
-// with a proxy, the proxy is the connection checked; a direct call drops the
+// through the recording proxy, the proxy hop is checked and each request is
+// pinned by header; through any other proxy the transport's Proxy is dropped
+// and the dialer tunnels through it to the checked IP; a direct call drops the
 // environment proxy so the dialer sees the target, and keeps the pinned dialer
 // of a gated scope underneath. Keep-alive is off on every one of them, proxy or
 // not: no connection outlives the call it was checked for. The policy is
@@ -972,6 +974,15 @@ func sandboxHTTPTransport(tr *http.Transport, policy func(context.Context) *sand
 	}
 	tr.DisableKeepAlives = true
 	baseDial := tr.DialContext
+	if pu, external := transportExternalProxy(tr); external {
+		// The tool's own proxy, or the global proxy while capture is off, would
+		// resolve the target name again after the policy check: the transport
+		// goes "direct" and the dialer tunnels through the proxy to the checked
+		// address, never handing it the name (agent/sandbox_proxy.go).
+		tr.Proxy = nil
+		tr.DialContext = agent.SandboxProxiedDialContext("http tool", policy, pu, baseDial)
+		return tr
+	}
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		pol := policy(ctx)
 		if pol == nil {
@@ -980,6 +991,19 @@ func sandboxHTTPTransport(tr *http.Transport, policy func(context.Context) *sand
 		return agent.SandboxScopeDialContext("http tool", pol, baseDial)(ctx, network, addr)
 	}
 	return tr
+}
+
+// transportExternalProxy returns the proxy tr sends requests through when it is
+// one other than the recording proxy (agent.ExternalSandboxProxy).
+func transportExternalProxy(tr *http.Transport) (*url.URL, bool) {
+	if tr == nil || tr.Proxy == nil {
+		return nil, false
+	}
+	pu, err := tr.Proxy(&http.Request{URL: &url.URL{Scheme: "http", Host: "target.invalid"}})
+	if err != nil || pu == nil {
+		return nil, false
+	}
+	return agent.ExternalSandboxProxy(pu.String())
 }
 
 // httpToolTransport is the transport of one http tool call, or nil

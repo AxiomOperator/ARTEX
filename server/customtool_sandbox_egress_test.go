@@ -29,14 +29,16 @@ func sandboxRequired(t *testing.T) {
 func canaryServer(t *testing.T, ip string, h http.HandlerFunc) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	hits := new(atomic.Int32)
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// As a proxy it is asked for tunnels to checked addresses (the sandbox
+	// never hands an external proxy a name): each tunnelled request is one hit.
+	srv := httptest.NewUnstartedServer(tunnelProxyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		if h != nil {
 			h(w, r)
 			return
 		}
 		_, _ = w.Write([]byte("CANARY_BODY"))
-	}))
+	}), nil))
 	ln, err := net.Listen("tcp", ip+":0")
 	if err != nil {
 		t.Fatalf("listen %s: %v", ip, err)

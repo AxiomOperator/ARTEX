@@ -169,7 +169,9 @@ func TestEngineTaskSandboxRefreshesApprovedRootDomainMidRun(t *testing.T) {
 	baseCtx := e.withTaskSandbox(context.Background(), "6")
 
 	var proxyHits atomic.Int32
-	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// The sandbox tunnels through this external proxy to checked addresses
+	// (CONNECT ip:port); tunnelProxyHandler serves the tunnelled requests.
+	proxySrv := httptest.NewServer(tunnelProxyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyHits.Add(1)
 		if r.URL.String() == "http://xxx.com/redir-ok" {
 			http.Redirect(w, r, "http://sub.xxx.com/probe", http.StatusFound)
@@ -180,7 +182,7 @@ func TestEngineTaskSandboxRefreshesApprovedRootDomainMidRun(t *testing.T) {
 			return
 		}
 		_, _ = w.Write([]byte("PROXIED_BODY"))
-	}))
+	}), nil))
 	t.Cleanup(proxySrv.Close)
 
 	ctx := sandbox.WithResolver(baseCtx, dnsTable(map[string][]string{

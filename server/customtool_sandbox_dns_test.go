@@ -34,10 +34,10 @@ func proxyDNSCtx(answers map[string][]string) context.Context {
 	return sandbox.WithResolver(sandboxCtx([]string{"allowed.example"}, []string{"127.0.0.1/32"}), dnsTable(answers))
 }
 
-// Through an explicit proxy in scope, the panel dials the proxy and the proxy
-// resolves the target: the target is checked by CheckURL alone. A target whose
-// lookup fails is refused before the proxy is dialled; an in-scope target that
-// resolves to a public address still goes through the same proxy.
+// Through an explicit proxy in scope, the panel resolves and checks the target
+// and asks the proxy for a tunnel to that address, never for the name. A target
+// whose lookup fails is refused before the proxy is dialled; an in-scope target
+// that resolves to a public address still goes through the same proxy.
 func TestSandboxHTTPToolProxyRefusesTargetDNSError(t *testing.T) {
 	sandboxRequired(t)
 	proxy, proxyHits := canaryServer(t, "127.0.0.1", nil)

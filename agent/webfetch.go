@@ -40,7 +40,21 @@ func withWebFetch(ctx context.Context, tools []actool.CoreTool, proxy, caCert st
 			}
 			return SandboxEgressPolicy(ctx)
 		}
-		dialer = sandboxScopeDialContextDynamic("WebFetch", policyFn, dialer)
+		if proxy == "" && panelEnvProxySet() {
+			// With no proxy of its own, Norma's transport honours HTTP(S)_PROXY
+			// from the panel environment and hands that proxy the target name,
+			// which it would resolve again after the policy check. Refuse rather
+			// than send a request that is not pinned to the checked address.
+			dialer = refuseEnvProxyDial
+		} else if pu, external := ExternalSandboxProxy(proxy); external {
+			// An external proxy would resolve the target name again after the
+			// policy check: Norma gets no proxy, and the dialer tunnels through
+			// it to the checked address (sandbox_proxy.go).
+			dialer = SandboxProxiedDialContext("WebFetch", policyFn, pu, dialer)
+			proxy = ""
+		} else {
+			dialer = sandboxScopeDialContextDynamic("WebFetch", policyFn, dialer)
+		}
 		checkRedirect = sandboxRedirectCheckDynamic(policyFn, checkRedirect)
 		disableDirect = true
 	}

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -26,12 +27,15 @@ func offlineResolver(answers map[string]string) func(context.Context, string) ([
 
 // redirectProxy is a plain-HTTP forward proxy that records the absolute URL of
 // every request it receives. It answers first with a 302 to location and any
-// other URL with 200 and PROXIED_BODY; it never connects anywhere itself.
+// other URL with 200 and PROXIED_BODY; it never connects anywhere itself. In
+// sandbox mode a request reaches it through a CONNECT tunnel to the checked IP
+// (tunnelProxyHandler); the tunnelled request's URL is recorded the same way,
+// and reading the log fails the test if any CONNECT named a host, not an IP.
 func redirectProxy(t *testing.T, first, location string) (*httptest.Server, func() []string) {
 	t.Helper()
 	var mu sync.Mutex
-	var seen []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var seen, connects []string
+	srv := httptest.NewServer(tunnelProxyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		seen = append(seen, r.URL.String())
 		mu.Unlock()
@@ -41,11 +45,21 @@ func redirectProxy(t *testing.T, first, location string) (*httptest.Server, func
 		}
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("PROXIED_BODY"))
+	}), func(authority string) {
+		mu.Lock()
+		connects = append(connects, authority)
+		mu.Unlock()
 	}))
 	t.Cleanup(srv.Close)
 	return srv, func() []string {
 		mu.Lock()
 		defer mu.Unlock()
+		for _, a := range connects {
+			// The sandbox asks an external proxy only for checked addresses.
+			if host, _, err := net.SplitHostPort(a); err != nil || net.ParseIP(host) == nil {
+				t.Errorf("the proxy was asked to CONNECT to a name: %q", a)
+			}
+		}
 		return append([]string(nil), seen...)
 	}
 }
@@ -67,9 +81,9 @@ func sandboxRedirectCtx() context.Context {
 }
 
 // In ARTEX_SANDBOX=required mode, WebFetch through a proxy checks every
-// redirect hop against the task's egress policy: the sandbox dialer only sees
-// the proxy, so a hop to IMDS, a private address or an out-of-scope domain
-// must be refused before the proxy is asked for it.
+// redirect hop against the task's egress policy: a hop to IMDS, a private
+// address or an out-of-scope domain is refused before the proxy is asked for
+// it (the dialer would also refuse it, but the redirect check fails first).
 func TestSandboxWebFetchProxyRedirectChecksEgressPolicy(t *testing.T) {
 	pinNoiseOff(t)
 	SetSandboxExecutor(&SandboxExecutor{Mode: sandbox.ModeRequired})

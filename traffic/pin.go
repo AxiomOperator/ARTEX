@@ -30,6 +30,8 @@ type pinState struct {
 //     Host, the TLS SNI (taken from the client's ClientHello) and every request
 //     inside the tunnel keep the name. Through a global upstream proxy the
 //     upstream proxy is asked for the IP, so the pin holds there too.
+//   - Plain HTTP with a valid pin and a global upstream proxy: refused, since
+//     the upstream would be asked for the name (see below).
 //   - Plain HTTP with a valid pin: go-mitmproxy offers no hook to change where
 //     it dials a plain request without also changing its Host header, so the
 //     pin is enforced after the dial instead: ServerConnected closes a server
@@ -86,6 +88,14 @@ func (s *sink) applyPin(f *mproxy.Flow) (refused bool) {
 		refusePin(f, "invalid egress pin")
 		return true
 	}
+	if s.t != nil && s.t.upstream.Load() != nil {
+		// Through a global upstream proxy, go-mitmproxy asks that proxy for the
+		// request URL's host, and the request's Host header is taken from the
+		// same URL: aiming the URL at the pinned IP would rewrite Host too. The
+		// upstream would resolve the name again, so the request is refused.
+		refusePin(f, "a pinned plain-HTTP request cannot be forwarded through the global upstream proxy without handing it the name; use https or clear the global proxy")
+		return true
+	}
 	if otherUpstream(f) {
 		refusePin(f, "a pinned request cannot use another upstream connection")
 		return true
@@ -120,9 +130,10 @@ func refusePin(f *mproxy.Flow, why string) {
 // (applyPin): a server connection whose peer is not the pinned address is
 // closed before the request is written. A pinned CONNECT was already dialled at
 // its pinned address and is checked the same way. With a global upstream proxy
-// the peer is that proxy, so the check cannot run: a pinned CONNECT is still
-// pinned through it (the proxy is asked for the IP), a plain-HTTP request is not
-// (docs/SANDBOX.md).
+// the peer is that proxy, so the peer check cannot run: a pinned CONNECT is
+// still pinned through it (the proxy is asked for the IP); a pinned plain-HTTP
+// request is refused in applyPin, and one whose connection is dialled through an
+// upstream set after that check is closed here (docs/SANDBOX.md).
 func (s *sink) ServerConnected(c *mproxy.ConnContext) {
 	if c == nil || c.ClientConn == nil || c.ServerConn == nil || c.ServerConn.Conn == nil {
 		return
@@ -131,10 +142,14 @@ func (s *sink) ServerConnected(c *mproxy.ConnContext) {
 	if !ok {
 		return
 	}
+	pin := v.(pinState)
 	if s.t != nil && s.t.upstream.Load() != nil {
+		if !pin.connect {
+			slog.Warn("[traffic] pinned plain-HTTP request dialled through the global upstream proxy, connection closed", "pinned", pin.ip.String())
+			_ = c.ServerConn.Conn.Close()
+		}
 		return
 	}
-	pin := v.(pinState)
 	peer, err := netip.ParseAddrPort(c.ServerConn.Conn.RemoteAddr().String())
 	if err == nil && peer.Addr().Unmap() == pin.ip {
 		return
